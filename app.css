@@ -3,6 +3,9 @@
   --rot: #B42318; --rotbg: #FDECEA; --warn: #9A5B00; --warnbg: #FDF1DE; --ok: #1F7A45; --okbg: #E6F4EA; --blau: #1D4E89; --blaubg: #E8EFF8;
   --r: 14px; --oben: env(safe-area-inset-top); --unten: env(safe-area-inset-bottom);
   --tab-h: 56px; --leiste-h: 67px;
+  /* Abstand unter der Navigationsleiste: Safe Area abzüglich 18 px. Der Home-Indikator (unterste ca. 13 px) bleibt frei,
+     auf iPhones ohne Home-Indikator (Safe Area 0) entsteht kein zusätzlicher Abstand. */
+  --nav-unten: max(0px, calc(var(--unten) - 18px));
 }
 * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
 html, body { margin: 0; background: var(--bg); color: var(--text); font: 16px/1.4 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Arial, sans-serif; }
@@ -25,8 +28,8 @@ a { color: var(--gruen2); text-decoration: none; }
 #inhalt { flex: 1 1 auto; min-height: 0; overflow-x: hidden; overflow-y: auto; -webkit-overflow-scrolling: touch; overscroll-behavior-y: contain;
   padding: 14px max(14px, calc((100% - 692px) / 2)) 20px; }
 body.mit-leiste #inhalt { padding-bottom: calc(20px + var(--leiste-h)); }
-#tabs { flex: none; position: relative; z-index: 10; display: flex; height: calc(var(--tab-h) + 1px + var(--unten)); background: rgba(255,255,255,.96); border-top: 1px solid var(--linie);
-  padding-bottom: var(--unten); backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px); }
+#tabs { flex: none; position: relative; z-index: 10; display: flex; height: calc(var(--tab-h) + 1px + var(--nav-unten)); background: rgba(255,255,255,.96); border-top: 1px solid var(--linie);
+  padding-bottom: var(--nav-unten); backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px); }
 #tabs a { flex: 1; height: var(--tab-h); display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; padding: 0; color: #8A948F; font-size: 11px; }
 #tabs a svg { width: 26px; height: 26px; }
 #tabs a.aktiv { color: var(--gruen); font-weight: 600; }
@@ -115,7 +118,7 @@ textarea { resize: vertical; }
 .aktionen .btn { justify-content: flex-start; }
 .text h3 { margin: 14px 0 4px; font-size: 16px; color: var(--gruen); } .text h3:first-child { margin-top: 0; }
 
-.leiste { position: fixed; left: 0; right: 0; bottom: calc(var(--tab-h) + 1px + var(--unten)); height: var(--leiste-h); align-items: center; z-index: 9; display: flex; gap: 8px; padding: 10px 14px;
+.leiste { position: fixed; left: 0; right: 0; bottom: calc(var(--tab-h) + 1px + var(--nav-unten)); height: var(--leiste-h); align-items: center; z-index: 9; display: flex; gap: 8px; padding: 10px 14px;
   background: rgba(244,246,245,.96); border-top: 1px solid var(--linie); backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px); }
 .leiste .btn { flex: 1; padding-left: 8px; padding-right: 8px; }
 .leiste .btn.voll { margin-top: 0; }
@@ -131,3 +134,8 @@ textarea { resize: vertical; }
 @media (min-width: 700px) { .kacheln { grid-template-columns: repeat(4, 1fr); } }
 .zwei > *, .drei > * { min-width: 0; }
 input[type=date] { min-width: 0; display: block; }
+
+/* Import: nicht sicher erkannte Felder */
+label.pruefen input, label.pruefen select, label.pruefen textarea { border-color: #E3B266; background: #FFF8EC; }
+.ku-arten { margin: 8px 0 4px; padding-top: 6px; border-top: 1px solid var(--linie); color: var(--grau); }
+.ku-arten .zeile { margin: 2px 0; }

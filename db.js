@@ -1,7 +1,7 @@
 /* Lokale Datenhaltung im Browser (IndexedDB). Keine Übertragung an Server. */
 (function (root) {
   'use strict';
-  const NAME = 'belege', VERSION = 1;
+  const NAME = 'belege', VERSION = 2;   // v2: zusätzlicher Speicher „dateien“ (Original-PDFs importierter Rechnungen)
   const STORES = ['kunden', 'leistungen', 'angebote', 'rechnungen'];
   let dbP = null;
   function open() {
@@ -12,6 +12,7 @@
         const db = r.result;
         for (const s of STORES) if (!db.objectStoreNames.contains(s)) db.createObjectStore(s, { keyPath: 'id' });
         if (!db.objectStoreNames.contains('meta')) db.createObjectStore('meta');
+        if (!db.objectStoreNames.contains('dateien')) db.createObjectStore('dateien', { keyPath: 'id' });   // nur ergänzt, vorhandene Daten bleiben unverändert
       };
       r.onsuccess = () => res(r.result);
       r.onerror = () => rej(r.error);
@@ -39,17 +40,34 @@
       return req(m.get('aenderungen')).then(n => m.put((n || 0) + 1, 'aenderungen'));
     }),
     loesche: (s, id) => tx([s], 'readwrite', t => req(t.objectStore(s).delete(id))),
+    // Rechnung und zugehörige Originaldatei in EINEM Vorgang speichern (alles oder nichts)
+    speichereMitDatei: (s, obj, datei) => tx([s, 'dateien', 'meta'], 'readwrite', t => {
+      if (datei) t.objectStore('dateien').put(datei);
+      t.objectStore(s).put(obj);
+      const m = t.objectStore('meta');
+      return req(m.get('aenderungen')).then(n => m.put((n || 0) + 1, 'aenderungen'));
+    }),
+    loescheMitDatei: (s, id, dateiId) => tx([s, 'dateien'], 'readwrite', t => {
+      t.objectStore(s).delete(id);
+      if (dateiId) t.objectStore('dateien').delete(dateiId);
+    }),
+    datei: id => tx(['dateien'], 'readonly', t => req(t.objectStore('dateien').get(id))),
+    dateiInfos: () => tx(['dateien'], 'readonly', t => req(t.objectStore('dateien').getAll())).then(l => l.map(d => ({ id: d.id, name: d.name, hash: d.hash, groesse: d.groesse }))),
     meta: k => tx(['meta'], 'readonly', t => req(t.objectStore('meta').get(k))),
     setMeta: (k, v) => tx(['meta'], 'readwrite', t => req(t.objectStore('meta').put(v, k))),
     // Gesamte Sicherung (alle Daten + Einstellungen + Logo)
     exportieren: async () => {
-      const d = { format: 'belege-backup', version: 1, erstellt: new Date().toISOString() };
+      const d = { format: 'belege-backup', version: 2, erstellt: new Date().toISOString() };
       for (const s of STORES) d[s] = await DB.alle(s);
+      d.dateien = await tx(['dateien'], 'readonly', t => req(t.objectStore('dateien').getAll()));
       d.einstellungen = await DB.meta('einstellungen');
       d.logo = await DB.meta('logo') || null;
       return d;
     },
-    importieren: d => tx(STORES.concat('meta'), 'readwrite', t => {
+    importieren: d => tx(STORES.concat('meta', 'dateien'), 'readwrite', t => {
+      const df = t.objectStore('dateien');
+      df.clear();
+      for (const o of (d.dateien || [])) df.put(o);
       for (const s of STORES) {
         const st = t.objectStore(s);
         st.clear();

@@ -22,14 +22,24 @@
       reEinleitung: 'Vielen Dank für Ihren Auftrag. Wir berechnen Ihnen folgende Leistungen:',
       gruss: 'Mit freundlichen Grüßen'
     },
-    grenzeVorjahr: 25000, grenzeLfd: 100000, umsatzVorjahr2025: 0, altumsatz2026: 0
+    grenzeVorjahr: 25000, grenzeLfd: 100000, gruendungsjahr: '', zusatzUmsatz: {}, reFormatNeuAb: 2027
   };
 
   // ------------------------------------------------------------------ Zustand
   const S = { einst: null, logo: null, logoBytes: null, kunden: [], leistungen: [], angebote: [], rechnungen: [], meta: {} };
   async function laden() {
-    S.einst = await DB.meta('einstellungen');
-    if (S.einst) S.einst = Object.assign(klon(STANDARD), S.einst, { firma: Object.assign(klon(STANDARD.firma), S.einst.firma), texte: Object.assign(klon(STANDARD.texte), S.einst.texte) });
+    const roh = await DB.meta('einstellungen');
+    S.einst = roh;
+    if (S.einst) {
+      S.einst = Object.assign(klon(STANDARD), S.einst, { firma: Object.assign(klon(STANDARD.firma), S.einst.firma), texte: Object.assign(klon(STANDARD.texte), S.einst.texte) });
+      // frühere Felder „Gesamtumsatz 2025“ / „Umsatz 2026 außerhalb der App“ in die neue Jahresliste übernehmen (nur Anzeige, Speichern erst über Einstellungen)
+      if (!roh.zusatzUmsatz) {
+        const z = {};
+        if (L.num(roh.umsatzVorjahr2025)) z[2025] = L.num(roh.umsatzVorjahr2025);
+        if (L.num(roh.altumsatz2026)) z[2026] = L.num(roh.altumsatz2026);
+        S.einst.zusatzUmsatz = z;
+      }
+    }
     S.logo = await DB.meta('logo') || null;
     S.logoBytes = S.logo ? Uint8Array.from(atob(S.logo.base64), c => c.charCodeAt(0)) : null;
     for (const s of DB.STORES) S[s] = await DB.alle(s);
@@ -67,7 +77,17 @@
       betreff: a.betreff || 'Angebot über Reinigungsleistungen', einleitung: a.einleitung || S.einst.texte.angEinleitung, texte: texteSnap(), firma: S.einst.firma });
   }
   const aktivePos = b => (b.positionen || []).filter(p => String(p.text || '').trim() || L.num(p.menge) || p.leistungId);
-  function reSumme(r) { const v = rechnungVoll(r); return L.rechnungSummen(aktivePos(v), v.ku !== false, v.ustSatz); }
+  function reSumme(r) {
+    if (r.historisch) return histSumme(r);
+    const v = rechnungVoll(r); return L.rechnungSummen(aktivePos(v), v.ku !== false, v.ustSatz);
+  }
+  // Importierte Rechnung: Rechnungsbetrag ist der Originalbetrag (Positionen nur zur Information)
+  function histSumme(r) {
+    const gesamt = L.round2(L.num(r.betrag));
+    const satz = r.ku ? 0 : L.num(r.ustSatz);
+    const netto = r.netto !== '' && r.netto !== null && r.netto !== undefined ? L.round2(L.num(r.netto)) : (satz ? L.round2(gesamt / (1 + satz)) : gesamt);
+    return { zeilen: (r.positionen || []).map(p => ({ betrag: L.posBetrag(p) })), netto, ust: L.round2(gesamt - netto), satz, gesamt };
+  }
   function reInfo(r) {
     const s = reSumme(r);
     const v = rechnungVoll(r);
@@ -223,16 +243,7 @@
     const angAnge = S.angebote.filter(a => a.status === 'Angenommen' && L.jahr(a.datum) === j).length;
     const entwuerfe = S.rechnungen.filter(r => !r.nr).length + S.angebote.filter(a => !a.nr).length;
     // Kleinunternehmer-Grenzen
-    let ku = '';
-    if (S.einst.ku) {
-      const lfd = umsatz(j) + (j === 2026 ? L.num(S.einst.altumsatz2026) : 0);
-      const vj = j - 1 <= 2025 ? L.num(S.einst.umsatzVorjahr2025) : umsatz(j - 1) + (j - 1 === 2026 ? L.num(S.einst.altumsatz2026) : 0);
-      const ok = lfd <= S.einst.grenzeLfd && vj <= S.einst.grenzeVorjahr;
-      ku = `<div class="karte ${ok ? '' : 'warnrand'}"><div class="k-titel">Kleinunternehmerregelung</div>
-        <div class="zeile"><span>Umsatz ${j}</span><b>${L.eur(lfd)}</b></div><div class="balken"><i style="width:${Math.min(100, lfd / S.einst.grenzeLfd * 100)}%"></i></div>
-        <div class="zeile klein"><span>Grenze ${L.eur(S.einst.grenzeLfd)} · Vorjahr ${L.eur(vj)} (Grenze ${L.eur(S.einst.grenzeVorjahr)})</span></div>
-        ${ok ? '' : '<p class="rottext">Achtung: Eine Umsatzgrenze ist überschritten – bitte steuerlich prüfen lassen.</p>'}</div>`;
-    }
+    const ku = S.einst.ku ? kuKarte(j, res, einJahr) : '';
     const kand = monatsKandidaten();
     const monats = kand.length ? `<div class="karte"><div class="k-titel">Monatsrechnungen fällig</div>
       ${kand.map((x, i) => `<div class="listzeile"><div><b>${esc(x.r.kunde.name)}</b><small>${esc(x.r.objekt || '')} · ${L.MONATE[L.parseIso(x.von).getMonth()]} ${x.von.slice(0, 4)}</small></div>
@@ -249,7 +260,7 @@
       <div class="kacheln">
         <a class="kachel ${ueber.length ? 'rot' : ''}" href="#/rechnungen?f=offen"><small>Offene Rechnungen</small><b>${L.eur(offen.reduce((a, x) => a + x.offen, 0))}</b><span>${offen.length} offen${ueber.length ? ' · ' + ueber.length + ' überfällig' : ''}</span></a>
         <div class="kachel"><small>Einnahmen ${j}</small><b>${L.eur(einJahr)}</b><span>davon dieser Monat ${L.eur(einMonat)}</span></div>
-        <a class="kachel" href="#/rechnungen"><small>Rechnungen ${j}</small><b>${L.eur(umsatz(j))}</b><span>${res.filter(x => L.jahr(x.r.datum) === j && x.r.art !== 'storno').length} festgeschrieben</span></a>
+        <a class="kachel" href="#/rechnungen"><small>Rechnungen ${j}</small><b>${L.eur(umsatz(j))}</b><span>${res.filter(x => L.jahr(x.r.datum) === j && x.r.art !== 'storno').length} Rechnung(en)</span></a>
         <a class="kachel" href="#/angebote"><small>Angebote</small><b>${angOffen} offen</b><span>${angAnge} angenommen ${j}</span></a>
       </div>
       ${entwuerfe ? `<a class="banner" href="#/rechnungen?f=entwurf"><b>${entwuerfe} Entwurf/Entwürfe</b><span>noch nicht festgeschrieben</span></a>` : ''}
@@ -264,6 +275,42 @@
       toast(liste.length + ' Entwurf/Entwürfe angelegt');
       gehe(liste.length === 1 ? '#/rechnung/' + id : '#/rechnungen?f=entwurf');
     });
+  }
+
+  // Kleinunternehmerregelung (§ 19 UStG): maßgeblich ist der Gesamtumsatz nach vereinnahmten Entgelten.
+  // Unterschieden werden Rechnungsvolumen (nach Rechnungsdatum), Zahlungseingänge (brutto) und vereinnahmte Entgelte.
+  function kuKarte(j, res, zahlungenJ) {
+    const zusatz = y => L.num((S.einst.zusatzUmsatz || {})[y]);
+    const entgelte = y => L.round2(res.reduce((a, x) => a + L.vereinnahmt(x.r, x.gesamt, x.s.netto, y), 0) + zusatz(y));
+    const p = L.kuPruefung(j, S.einst.gruendungsjahr, entgelte, S.einst.grenzeVorjahr, S.einst.grenzeLfd);
+    if (p.art === 'vorGruendung') return '';
+    const volumen = L.round2(res.filter(x => L.jahr(x.r.datum) === j).reduce((a, x) => a + x.gesamt, 0));
+    const offen = L.round2(res.reduce((a, x) => a + x.offen, 0));
+    const balken = (w, g) => `<div class="balken"><i style="width:${Math.min(100, Math.max(0, w / g * 100))}%"></i></div>`;
+    let kopf, warn = [];
+    if (p.art === 'gruendungsjahr') {
+      kopf = `<div class="zeile"><span>Maßgeblicher Umsatz ${j}</span><b>${L.eur(p.lfd)}</b></div>${balken(p.lfd, p.grenzeLfd)}
+        <div class="zeile klein"><span>Grenze im Gründungsjahr</span><b>${L.eur(p.grenzeLfd)}</b></div>`;
+      if (!p.ok) warn.push(`Die Grenze von ${L.eur(p.grenzeLfd)} im Gründungsjahr ist überschritten. Ab dem Umsatz, mit dem sie überschritten wurde, gilt die Kleinunternehmerregelung nicht mehr – bitte steuerlich prüfen lassen.`);
+      else if (p.lfd + offen > p.grenzeLfd) warn.push(`Werden die offenen Rechnungen (${L.eur(offen)}) bezahlt, wird die Grenze von ${L.eur(p.grenzeLfd)} überschritten.`);
+    } else {
+      kopf = `<div class="zeile"><span>Vorjahr ${p.vorjahr}${p.vorjahrGruendung ? ' (Gründungsjahr)' : ''}</span><b>${L.eur(p.vj)}</b></div>${balken(p.vj, p.grenzeVorjahr)}
+        <div class="zeile klein"><span>Vorjahresgrenze</span><b>${L.eur(p.grenzeVorjahr)} ${p.vjOk ? '· eingehalten' : '· überschritten'}</b></div>
+        <div class="zeile"><span>Laufendes Jahr ${j}</span><b>${L.eur(p.lfd)}</b></div>${balken(p.lfd, p.grenzeLfd)}
+        <div class="zeile klein"><span>Grenze laufendes Jahr</span><b>${L.eur(p.grenzeLfd)}</b></div>`;
+      if (!p.vjOk) warn.push(`Der Umsatz ${p.vorjahr} liegt über ${L.eur(p.grenzeVorjahr)}: Für ${j} ist die Kleinunternehmerregelung nicht mehr anwendbar – bitte steuerlich prüfen lassen.`);
+      if (!p.lfdOk) warn.push(`Die Grenze von ${L.eur(p.grenzeLfd)} ist ${j} überschritten – ab diesem Umsatz gilt die Regelung nicht mehr.`);
+    }
+    for (const y of [j - 1, j]) if (zusatz(y) && S.rechnungen.some(r => r.historisch && L.jahr(r.datum) === y))
+      warn.push(`Für ${y} sind zusätzlich manuell eingetragene Umsätze (${L.eur(zusatz(y))}) hinterlegt und es gibt importierte Rechnungen. Bitte in den Einstellungen prüfen, dass nichts doppelt gezählt wird.`);
+    return `<div class="karte ${p.ok ? '' : 'warnrand'}"><div class="k-titel">Kleinunternehmerregelung ${j}${p.art === 'gruendungsjahr' ? ' · Gründungsjahr' : ''}</div>
+      ${kopf}
+      <div class="ku-arten klein"><div class="zeile"><span>Rechnungsvolumen ${j}</span><span>${L.eur(volumen)}</span></div>
+        <div class="zeile"><span>Zahlungseingänge ${j}</span><span>${L.eur(zahlungenJ)}</span></div>
+        <div class="zeile"><span>Offene Forderungen</span><span>${L.eur(offen)}</span></div></div>
+      ${warn.map(w => `<p class="rottext klein">${esc(w)}</p>`).join('')}
+      <p class="klein grau">Maßgeblich ist der Gesamtumsatz nach vereinnahmten Entgelten (bezahlte Rechnungsbeträge ohne Storno, bei Umsatzsteuer netto)${zusatz(j) || zusatz(j - 1) ? ' einschließlich der in den Einstellungen eingetragenen weiteren Umsätze' : ''}.
+        ${S.einst.gruendungsjahr ? '' : ' <a href="#/einstellungen">Gründungsjahr eintragen</a>'}</p></div>`;
   }
 
   function willkommen() {
@@ -288,7 +335,7 @@
   function reZeile(r) {
     const i = reInfo(r);
     const k = r.nr ? r.kunde : kundeSnap(kundeVon(r.kundeId));
-    return `<a class="listzeile" href="#/rechnung/${r.id}"><div><b>${esc(k.name || '–')}</b><small>${esc(r.nr || 'Rechnungsentwurf')} · ${L.dt(r.nr ? r.datum : (r.datum || L.heute()))}${r.objekt ? ' · ' + esc(r.objekt) : ''}</small></div>
+    return `<a class="listzeile" href="#/rechnung/${r.id}"><div><b>${esc(k.name || '–')}</b><small>${esc(r.nr || 'Rechnungsentwurf')} · ${L.dt(r.nr ? r.datum : (r.datum || L.heute()))}${r.historisch ? ' · importiert' : ''}${r.objekt ? ' · ' + esc(r.objekt) : ''}</small></div>
       <div class="rechts"><b>${L.eur(i.gesamt)}</b>${chip(i.status)}</div></a>`;
   }
   function angZeile(a) {
@@ -309,7 +356,8 @@
       return f === 'alle' || (f === 'offen' && ['Offen', 'Überfällig', 'Teilweise bezahlt'].includes(st)) || (f === 'bezahlt' && st === 'Bezahlt') || (f === 'entwurf' && st === 'Entwurf');
     });
     seite('Rechnungen', `${filterLeiste([['alle', 'Alle'], ['offen', 'Offen'], ['bezahlt', 'Bezahlt'], ['entwurf', 'Entwürfe']], f, '#/rechnungen')}
-      <div class="karte liste">${liste.length ? liste.map(reZeile).join('') : '<p class="leer">Keine Rechnungen.</p>'}</div>`,
+      <div class="karte liste">${liste.length ? liste.map(reZeile).join('') : '<p class="leer">Keine Rechnungen.</p>'}</div>
+      <a class="btn hell voll" href="#/import">Bestehende Rechnung importieren</a>`,
     { tab: 're', rechts: '<a class="kopf-btn" href="#/rechnung/neu">+ Neu</a>' });
   }
   function angebotsListe(f) {
@@ -542,10 +590,13 @@
     const v = re ? rechnungVoll(b) : angebotVoll(b);
     const vorhandene = (re ? S.rechnungen : S.angebote).filter(x => x.nr).map(x => x.nr);
     const nr = L.naechsteNummer(typ, v.datum, S.einst, vorhandene);
+    if (vorhandene.some(x => L.nrSchluessel(x) === L.nrSchluessel(nr))) { toast('Nummer ' + nr + ' ist bereits vergeben', 'rot'); return false; }
     const summe = re ? L.eur(reSumme(b).gesamt) : angBetragText(angSumme(b));
     const ok = await bestaetigen(re ? 'Rechnung festschreiben?' : 'Angebot festschreiben?',
       `Nummer <b>${esc(nr)}</b> · ${esc(v.kunde.name)} · ${esc(summe)}<br><br>Danach ist der Beleg unveränderlich${re ? ' (Korrektur nur per Storno)' : ''}.`, 'Festschreiben');
     if (!ok) return false;
+    const aktuell = (await DB.alle(store)).filter(x => x.nr && x.id !== b.id).map(x => x.nr);   // Kontrolle direkt vor dem Speichern
+    if (aktuell.some(x => L.nrSchluessel(x) === L.nrSchluessel(nr))) { toast('Nummer ' + nr + ' ist bereits vergeben – bitte erneut festschreiben', 'rot'); await laden(); return false; }
     const fest = Object.assign(v, { nr, festgeschrieben: new Date().toISOString(), geaendert: new Date().toISOString() });
     fest.positionen = aktivePos(fest).map(p => re ? Object.assign({}, p, { vorlage: p.text, text: L.platzhalterRechnung(p.text, fest.von || fest.datum) })
       : Object.assign({}, p, { text: L.platzhalterAngebot(p.text) }));
@@ -587,9 +638,10 @@
   // ------------------------------------------------------------------ Detail Rechnung
   function rechnungDetail(r) {
     if (!r.nr) return editor('RE', r, false);
+    if (r.historisch) return historischDetail(r);
     const i = reInfo(r);
     const storno = r.art === 'storno';
-    const letzte = S.rechnungen.filter(x => x.nr && L.jahr(x.datum) === L.jahr(r.datum)).sort((a, b) => b.nr.localeCompare(a.nr))[0];
+    const letzte = S.rechnungen.filter(x => x.nr && !x.historisch && L.jahr(x.datum) === L.jahr(r.datum)).sort((a, b) => L.nrSchluessel(b.nr).localeCompare(L.nrSchluessel(a.nr)))[0];
     const darfZurueck = letzte && letzte.id === r.id && !storno && !r.storniertDurch && !(r.zahlungen || []).length;
     seite(r.nr, `
       <div class="karte">
@@ -828,6 +880,7 @@
   function mehr() {
     seite('Mehr', `${backupBanner()}<div class="karte liste">
       <a class="listzeile" href="#/leistungen"><div><b>Leistungen</b><small>Reinigungsleistungen und Standardpreise</small></div><span>›</span></a>
+      <a class="listzeile" href="#/import"><div><b>Bestehende Rechnungen importieren</b><small>Bereits geschriebene Rechnungen (PDF) übernehmen</small></div><span>›</span></a>
       <a class="listzeile" href="#/einstellungen"><div><b>Einstellungen</b><small>Unternehmen, Logo, Bank, Steuer, Nummern, Texte</small></div><span>›</span></a>
       <a class="listzeile" href="#/sicherung"><div><b>Datensicherung</b><small>${esc(backupText())}</small></div><span>›</span></a>
       <a class="listzeile" href="#/hilfe"><div><b>Hilfe</b><small>Kurzanleitung</small></div><span>›</span></a></div>`, { tab: 'mehr' });
@@ -835,8 +888,9 @@
 
   function einstellungen() {
     const E = klon(S.einst);
+    E.zusatzUmsatz = E.zusatzUmsatz || {};
     const f = (pfad, label, typ, extra) => {
-      const v = pfad.split('.').reduce((o, k) => o[k], E);
+      const v = pfad.split('.').reduce((o, k) => (o ? o[k] : ''), E);
       return `<label>${label}<input data-e="${pfad}" type="${typ || 'text'}" value="${esc(v)}" ${extra || ''}></label>`;
     };
     const t = (pfad, label) => `<label>${label}<textarea data-e="${pfad}" rows="3">${esc(pfad.split('.').reduce((o, k) => o[k], E))}</textarea></label>`;
@@ -857,12 +911,17 @@
         <label class="schalter"><input type="checkbox" data-e="ku" ${E.ku ? 'checked' : ''}><span>Kleinunternehmerregelung nach § 19 UStG</span></label>
         ${f('kuText', 'Hinweistext Kleinunternehmer')}
         ${f('ustSatzProzent', 'Umsatzsteuersatz in % (nur ohne Kleinunternehmerregelung)', 'text', 'inputmode="decimal"').replace('value=""', `value="${L.zahl(E.ustSatz * 100, 0)}"`)}
-        <div class="zwei">${f('umsatzVorjahr2025', 'Gesamtumsatz 2025 €', 'text', 'inputmode="decimal"')}${f('altumsatz2026', 'Umsatz 2026 außerhalb der App €', 'text', 'inputmode="decimal"')}</div>
-        <p class="klein grau">Für die Prüfung der Umsatzgrenzen (Vorjahr ${L.eur(E.grenzeVorjahr)}, laufendes Jahr ${L.eur(E.grenzeLfd)}).</p></div>
+        ${f('gruendungsjahr', 'Gründungsjahr des Unternehmens', 'number', 'inputmode="numeric" placeholder="z. B. 2026"')}
+        <p class="klein grau">Im Gründungsjahr gilt nur die Umsatzgrenze von ${L.eur(E.grenzeVorjahr)}. Ab dem Folgejahr: Umsatz im Vorjahr höchstens ${L.eur(E.grenzeVorjahr)} und im laufenden Jahr höchstens ${L.eur(E.grenzeLfd)}. Gerechnet wird mit den vereinnahmten Entgelten aus den gespeicherten Rechnungen.</p>
+        <div class="zwei">${f('zusatzUmsatz.' + (j - 1), 'Weitere Umsätze ' + (j - 1) + ' €', 'text', 'inputmode="decimal" placeholder="0"').replace('value="0"', 'value=""')}${f('zusatzUmsatz.' + j, 'Weitere Umsätze ' + j + ' €', 'text', 'inputmode="decimal" placeholder="0"').replace('value="0"', 'value=""')}</div>
+        <p class="klein grau">Nur Einnahmen eintragen, die <b>nicht</b> als Rechnung in der App erfasst oder importiert sind – sonst werden sie doppelt gezählt.</p></div>
       <div class="karte form"><div class="k-titel">Rechnungen</div>
         <div class="zwei">${f('rePrefix', 'Präfix')}${f('zahlungsziel', 'Zahlungsziel (Tage)', 'number', 'inputmode="numeric"')}</div>
         <div class="zwei">${f('reKreis.jahr', 'Nummernkreis Jahr', 'number', 'inputmode="numeric"')}${f('reKreis.letzte', 'Zuletzt vergebene Nr.', 'number', 'inputmode="numeric"')}</div>
+        ${f('reFormatNeuAb', 'Neues Nummernformat ab Jahr', 'number', 'inputmode="numeric"')}
+        <p class="klein grau">Vor diesem Jahr: Präfix + Jahr + 3 Stellen (z. B. RE2026020). Ab diesem Jahr: Präfix + Jahr + Bindestrich + 3 Stellen (z. B. RE2027-001). Die Jahreszahl kommt aus dem Rechnungsdatum, die Zählung beginnt jedes Jahr bei 001. Bereits vergebene und importierte Nummern werden nie erneut vergeben.</p>
         <p class="klein grau">Nächste Rechnungsnummer: <b id="reNext"></b></p>
+        <div id="nrUebersicht" class="klein"></div>
         ${t('texte.reEinleitung', 'Einleitungstext Rechnung')}</div>
       <div class="karte form"><div class="k-titel">Angebote</div>
         <div class="zwei">${f('angPrefix', 'Präfix')}${f('gueltigkeit', 'Gültigkeit (Tage)', 'number', 'inputmode="numeric"')}</div>
@@ -874,6 +933,17 @@
     function naechste() {
       const ex = typ => (typ === 'RE' ? S.rechnungen : S.angebote).filter(x => x.nr).map(x => x.nr);
       $('#reNext').textContent = L.naechsteNummer('RE', L.iso(new Date()), E, ex('RE'));
+      const jahre = {};
+      for (const r of S.rechnungen.filter(x => x.nr)) {
+        const tl = L.nummerTeile(r.nr), y = tl ? tl.jahr : L.jahr(r.datum);
+        const o = jahre[y] = jahre[y] || { n: 0, imp: 0, max: null };
+        o.n++; if (r.historisch) o.imp++;
+        if (!o.max || (tl && (!o.maxT || tl.lfd > o.maxT))) { o.max = r.nr; o.maxT = tl ? tl.lfd : 0; }
+      }
+      const zeilenNr = Object.keys(jahre).sort().map(y => `<div class="zeile"><span>${y}: ${jahre[y].n} Rechnung(en)${jahre[y].imp ? ' (davon ' + jahre[y].imp + ' importiert)' : ''}</span><span>höchste ${esc(jahre[y].max)}</span></div>`);
+      const nj = new Date().getFullYear() + 1;
+      zeilenNr.push(`<div class="zeile"><span>Nächste Nummer ${nj}</span><b>${esc(L.naechsteNummer('RE', nj + '-01-01', E, ex('RE')))}</b></div>`);
+      $('#nrUebersicht').innerHTML = zeilenNr.join('');
       $('#angNext').textContent = L.naechsteNummer('ANG', L.iso(new Date()), E, ex('ANG'));
     }
     naechste();
@@ -885,8 +955,9 @@
       for (const k of teile.slice(0, -1)) o = o[k];
       const k = teile[teile.length - 1];
       if (el.type === 'checkbox') o[k] = el.checked;
-      else if (['zahlungsziel', 'gueltigkeit', 'jahr', 'letzte'].includes(k)) o[k] = Number(el.value) || 0;
-      else if (['umsatzVorjahr2025', 'altumsatz2026'].includes(k)) o[k] = L.parseZahl(el.value);
+      else if (['zahlungsziel', 'gueltigkeit', 'jahr', 'letzte', 'reFormatNeuAb'].includes(k)) o[k] = Number(el.value) || 0;
+      else if (k === 'gruendungsjahr') o[k] = Number(el.value) || '';
+      else if (teile[0] === 'zusatzUmsatz') o[k] = L.parseZahl(el.value);
       else if (k === 'ustSatzProzent') E.ustSatz = L.parseZahl(el.value) / 100;
       else o[k] = el.value;
       naechste();
@@ -948,7 +1019,9 @@
         <button class="btn gross hell voll" id="bImport">Backup-Datei importieren</button></div>
       <div class="karte"><div class="k-titel">Inhalt</div>
         <div class="zeile"><span>Kunden</span><b>${S.kunden.length}</b></div><div class="zeile"><span>Leistungen</span><b>${S.leistungen.length}</b></div>
-        <div class="zeile"><span>Angebote</span><b>${S.angebote.length}</b></div><div class="zeile"><span>Rechnungen</span><b>${S.rechnungen.length}</b></div></div>`,
+        <div class="zeile"><span>Angebote</span><b>${S.angebote.length}</b></div><div class="zeile"><span>Rechnungen</span><b>${S.rechnungen.length}</b></div>
+        <div class="zeile"><span>davon importiert (mit Original-PDF)</span><b>${S.rechnungen.filter(r => r.historisch).length} (${S.rechnungen.filter(r => r.historisch && r.dateiId).length})</b></div>
+        <p class="klein grau">Das Backup enthält auch die Original-PDFs der importierten Rechnungen.</p></div>`,
     { zurueck: '#/mehr', tab: 'mehr' });
     $('#bExport').onclick = backupErstellen;
     $('#bImport').onclick = () => importDialog();
@@ -994,9 +1067,361 @@
       <h3>Monatsrechnungen</h3><p>Rechnungen mit „Monatlich wiederkehrend“ erscheinen im Folgemonat auf der Startseite unter „Monatsrechnungen fällig“. Ein Tipp legt den Entwurf für den nächsten Leistungsmonat an. Alternativ: Rechnung öffnen → „Kopie für Folgemonat“.</p>
       <h3>Platzhalter</h3><p>[Monat] wird zu „11/2026“, [Monatsname] zu „November 2026“ – maßgeblich ist der Leistungszeitraum „von“, sonst das Rechnungsdatum.</p>
       <h3>Fehler korrigieren</h3><p>Festgeschriebene Rechnungen sind unveränderlich. Bereits versendet → „Rechnung stornieren“ (Stornorechnung mit eigener Nummer) und neu erstellen. Noch nicht versendet und letzte Nummer → „Letzte Rechnung zurücknehmen“.</p>
+      <h3>Bestehende Rechnungen importieren</h3><p>Rechnungen → „Bestehende Rechnung importieren“ (oder Mehr). Eine oder mehrere PDF-Dateien wählen: Die App liest Nummer, Datum, Zeitraum, Kunde, Anschrift, Positionen und Betrag aus – alle Werte vor dem Speichern prüfen. Gespeichert werden die Original-Nummer, das Original-Datum, der Originalbetrag und die unveränderte PDF. Es wird keine neue Nummer vergeben; bereits vorhandene Nummern werden nicht überschrieben.</p>
       <h3>Zahlungen</h3><p>Rechnung öffnen → „Zahlung erfassen“. Teilzahlungen sind möglich; offene Beträge und überfällige Rechnungen zeigt die Startseite.</p>
       <h3>Datensicherung</h3><p>Alle Daten liegen nur auf diesem iPhone. Mehr → Datensicherung → „Backup jetzt erstellen“ und die Datei in „Dateien“/iCloud Drive sichern. Die App erinnert nach ${BACKUP_TAGE} Tagen oder ${BACKUP_AENDERUNGEN} Änderungen.</p>
       <h3>Wichtig</h3><p>Die App immer vom Home-Bildschirm öffnen, nicht über Safari – beide haben getrennte Speicher.</p></div>`, { zurueck: '#/mehr', tab: 'mehr' });
+  }
+
+  // ------------------------------------------------------------------ Bestehende (historische) Rechnungen importieren
+  // Bereits geschriebene und versendete Rechnungen werden mit Originalnummer, Originaldatum, Originalbetrag und
+  // unveränderter PDF übernommen. Es wird keine neue Rechnung erzeugt und keine Nummer vergeben.
+  const IMP = { liste: [], index: 0, gespeichert: 0, meldungen: [] };
+  const zuB64 = u8 => { let s = ''; for (let i = 0; i < u8.length; i += 0x8000) s += String.fromCharCode.apply(null, u8.subarray(i, i + 0x8000)); return btoa(s); };
+  const ausB64 = s => Uint8Array.from(atob(s), c => c.charCodeAt(0));
+  async function pruefsumme(u8) {
+    if (window.crypto && crypto.subtle) {
+      try { const h = await crypto.subtle.digest('SHA-256', u8); return Array.from(new Uint8Array(h)).map(x => x.toString(16).padStart(2, '0')).join(''); } catch (e) { /* weiter */ }
+    }
+    let h = 2166136261;
+    for (let i = 0; i < u8.length; i++) { h ^= u8[i]; h = Math.imul(h, 16777619); }
+    return 'fnv-' + (h >>> 0).toString(16) + '-' + u8.length;
+  }
+  const doppelteNr = (nr, ausserId) => S.rechnungen.find(x => x.nr && x.id !== ausserId && L.nrSchluessel(x.nr) === L.nrSchluessel(nr));
+
+  function importStart() {
+    const hist = S.rechnungen.filter(r => r.historisch);
+    const summe = L.round2(hist.reduce((a, r) => a + reSumme(r).gesamt, 0));
+    seite('Rechnungen importieren', `
+      <div class="karte text"><p>Hier übernehmen Sie <b>bereits geschriebene und versendete Rechnungen</b> in die App – mit Original-Rechnungsnummer, Original-Datum, Originalbetrag und der unveränderten PDF-Datei.</p>
+        <p class="klein grau">Es wird keine neue Rechnung erstellt und keine neue Nummer vergeben. Die Daten werden – soweit möglich – aus der PDF gelesen. Sie prüfen und korrigieren alles vor dem Speichern. Bereits vorhandene Rechnungen werden nicht überschrieben.</p></div>
+      <label class="btn gross primaer voll datei">PDF-Rechnungen auswählen<input type="file" id="impDateien" accept="application/pdf,.pdf" multiple></label>
+      <button class="btn gross hell voll" id="impManuell">Ohne PDF manuell erfassen</button>
+      <div class="karte liste"><div class="k-titel">Bereits importiert · ${hist.length} Rechnung(en) · ${L.eur(summe)}</div>
+        ${hist.length ? hist.slice().sort(sortDatum).map(reZeile).join('') : '<p class="leer">Noch keine importierten Rechnungen.</p>'}</div>`,
+    { zurueck: '#/rechnungen', tab: 're' });
+    $('#impDateien').onchange = async e => {
+      const files = Array.from(e.target.files || []);
+      if (!files.length) return;
+      Object.assign(IMP, { liste: files, index: 0, gespeichert: 0, meldungen: [] });
+      await importNaechste();
+    };
+    $('#impManuell').onclick = () => { Object.assign(IMP, { liste: [], index: 0, gespeichert: 0, meldungen: [] }); importFormular(null, null, ''); };
+  }
+
+  async function importNaechste() {
+    const infos = await DB.dateiInfos();
+    while (IMP.index < IMP.liste.length) {
+      const f = IMP.liste[IMP.index];
+      let u8;
+      try { u8 = new Uint8Array(await f.arrayBuffer()); } catch (e) { IMP.meldungen.push(f.name + ': Datei konnte nicht gelesen werden.'); IMP.index++; continue; }
+      const hash = await pruefsumme(u8);
+      const gleich = infos.find(x => x.hash === hash);
+      if (gleich) {
+        const r = S.rechnungen.find(x => x.dateiId === gleich.id);
+        IMP.meldungen.push(f.name + ': bereits importiert' + (r ? ' (' + r.nr + ')' : '') + ' – übersprungen.');
+        IMP.index++; continue;
+      }
+      let a = null, fehler = '';
+      try { a = PDFText.analysieren(PDFText.lesen(u8), S.einst.firma); } catch (e) { fehler = 'Die Datei konnte nicht ausgelesen werden (' + (e.message || 'unbekanntes Format') + '). Bitte die Daten manuell eingeben.'; }
+      if (a && !Object.keys(a.erkannt).length) fehler = 'In dieser PDF wurde kein Text gefunden (z. B. eingescannt). Bitte die Daten manuell eingeben.';
+      if (a && a.nr && doppelteNr(a.nr)) {
+        IMP.meldungen.push(f.name + ': Rechnung ' + a.nr + ' ist bereits vorhanden – übersprungen (wird nicht überschrieben).');
+        IMP.index++; continue;
+      }
+      return importFormular({ name: f.name, u8, hash }, a, fehler);
+    }
+    const n = IMP.gespeichert, m = IMP.meldungen.slice();
+    Object.assign(IMP, { liste: [], index: 0, gespeichert: 0, meldungen: [] });
+    gehe('#/import');
+    if (m.length) await dialog('Import abgeschlossen', `<p>${n} Rechnung(en) importiert.</p>${m.map(x => `<p class="klein">${esc(x)}</p>`).join('')}`, [{ text: 'OK', art: 'primaer' }]);
+    else if (n) toast(n + ' Rechnung(en) importiert', 'ok');
+  }
+
+  // Prüf- und Eingabeformular. datei: {name,u8,hash} | null; a: Ergebnis der PDF-Auslesung | null; vorhanden: zu korrigierende importierte Rechnung
+  function importFormular(datei, a, fehler, vorhanden) {
+    const er = (a && a.erkannt) || {};
+    const zahl2 = v => (v === '' || v === null || v === undefined) ? '' : L.zahl(v, 2);
+    let E;
+    if (vorhanden) {
+      const v = klon(vorhanden);
+      const g = reSumme(v).gesamt, b = L.bezahlt(v);
+      E = Object.assign(v, { betrag: zahl2(v.betrag), netto: zahl2(v.netto), ziel: v.ziel === undefined ? '' : v.ziel,
+        zahlStatus: b <= 0 ? 'offen' : (b >= g && v.zahlungen.length === 1 ? 'bezahlt' : 'teilweise'),
+        zahlungen: (v.zahlungen || []).map(z => ({ datum: z.datum, betrag: zahl2(z.betrag), notiz: z.notiz || '' })),
+        positionen: (v.positionen || []).map(p => ({ text: p.text, menge: p.menge === '' ? '' : L.zahl(p.menge, p.menge % 1 ? 2 : 0), einheit: p.einheit || '', preis: zahl2(p.preis) })),
+        storniertDurch: v.storniertDurch || '' });
+    } else {
+      a = a || {};
+      E = { id: uid(), historisch: true, nr: a.nr || '', datum: a.datum || '', von: a.von || '', bis: a.bis || '', faellig: a.faellig || '', ziel: a.ziel === undefined ? '' : a.ziel,
+        kundeId: '', kunde: { nr: a.kundenNr || '', name: a.name || '', zusatz: a.zusatz || '', anrede: '', strasse: a.strasse || '', plz: a.plz || '', ort: a.ort || '' },
+        objekt: a.objekt || '', angebotNr: a.angebotNr || '', ku: a.ku !== undefined ? !!a.ku : (a.ust ? false : !!S.einst.ku),
+        ustSatz: a.ustSatz !== undefined ? a.ustSatz : S.einst.ustSatz, betrag: zahl2(a.gesamt), netto: a.ku ? '' : zahl2(a.netto),
+        positionen: (a.positionen || []).map(p => ({ text: p.text, menge: p.menge === null ? '' : L.zahl(p.menge, p.menge % 1 ? 2 : 0), einheit: p.einheit || '', preis: zahl2(p.preis) })),
+        zahlStatus: 'offen', zahlungen: [], storniertDurch: '', dateiId: '', dateiName: datei ? datei.name : '' };
+      // Kunde aus der Kundenliste zuordnen (Kundennummer, sonst Name)
+      const nm = s => String(s || '').toLowerCase().replace(/\s+/g, ' ').trim();
+      const k = (a.kundenNr && S.kunden.find(x => nm(x.nr) === nm(a.kundenNr) && (!a.name || nm(x.name) === nm(a.name)))) || (a.name && S.kunden.find(x => nm(x.name) === nm(a.name)));
+      if (k) {
+        E.kundeId = k.id; E.kunde.nr = k.nr; E.kunde.anrede = k.anrede || '';
+        for (const f of ['name', 'zusatz', 'strasse', 'plz', 'ort']) if (!E.kunde[f]) E.kunde[f] = k[f] || '';
+      }
+      if (E.ziel === '' && E.faellig && E.datum) E.ziel = Math.round((L.parseIso(E.faellig) - L.parseIso(E.datum)) / 86400000);
+    }
+    const nrInfo = IMP.liste.length ? ` (${IMP.index + 1}/${IMP.liste.length})` : '';
+    // gelb: wichtige Angabe, die in der PDF nicht erkannt wurde und noch leer ist
+    const WICHTIG = ['nr', 'datum', 'faellig', 'gesamt', 'name', 'strasse', 'plz', 'ort'];
+    const mark = (key, v) => (a && !vorhanden && WICHTIG.includes(key) && !er[key] && String(v === undefined || v === null ? '' : v).trim() === '') ? 'pruefen' : '';
+    const fe = (pfad, label, typ, extra, key) => {
+      const v = pfad.split('.').reduce((o, k) => (o ? o[k] : ''), E);
+      return `<label class="${mark(key || pfad, v)}">${label}<input data-h="${pfad}" type="${typ || 'text'}" value="${esc(v)}" ${extra || ''}></label>`;
+    };
+    const kundenOpts = `<option value="">– nicht in der Kundenliste –</option>` + S.kunden.slice().sort((x, y) => x.name.localeCompare(y.name, 'de'))
+      .map(k => `<option value="${k.id}" ${k.id === E.kundeId ? 'selected' : ''}>${esc(k.name)}${k.zusatz ? ' (' + esc(k.zusatz) + ')' : ''} · ${esc(k.nr)}</option>`).join('');
+    seite((vorhanden ? 'Import korrigieren' : 'Rechnung importieren') + nrInfo, `
+      ${datei ? `<div class="karte"><div class="k-titel">Original-PDF</div><p><b>${esc(datei.name)}</b> · ${Math.round(datei.u8.length / 1024)} KB</p>
+        <p class="klein grau">Die Datei wird unverändert gespeichert.${a && !fehler ? ' Gelb markierte Felder wurden nicht sicher erkannt – bitte alle Angaben prüfen.' : ''}</p>
+        ${fehler ? `<p class="rottext klein">${esc(fehler)}</p>` : ''}</div>` : ''}
+      ${vorhanden ? `<div class="karte"><p class="klein grau">Importierte Rechnung${vorhanden.dateiName ? ' · Original-PDF: ' + esc(vorhanden.dateiName) + ' (bleibt unverändert)' : ''}. Änderungen betreffen nur die erfassten Angaben.</p></div>` : ''}
+      <div class="karte form"><div class="k-titel">Rechnung</div>
+        ${fe('nr', 'Original-Rechnungsnummer *', 'text', 'autocapitalize="characters" autocomplete="off"')}
+        <div class="zwei">${fe('datum', 'Rechnungsdatum *', 'date')}${fe('faellig', 'Zahlbar bis', 'date')}</div>
+        <div class="zwei">${fe('von', 'Leistungszeitraum von', 'date')}${fe('bis', 'bis', 'date')}</div>
+        <div class="zwei">${fe('ziel', 'Zahlungsziel (Tage)', 'number', 'inputmode="numeric"')}${fe('angebotNr', 'Bezug Angebot (optional)')}</div>
+        ${fe('objekt', 'Objekt / Leistungsort (optional)')}
+      </div>
+      <div class="karte form"><div class="k-titel">Kunde und Rechnungsanschrift</div>
+        <label>Kunde in der App<select id="impKunde">${kundenOpts}</select></label>
+        ${fe('kunde.name', 'Name / Firma *', 'text', '', 'name')}${fe('kunde.zusatz', 'Zusatz / Ansprechpartner', 'text', '', 'zusatz')}
+        ${fe('kunde.strasse', 'Straße und Hausnummer', 'text', '', 'strasse')}
+        <div class="zwei">${fe('kunde.plz', 'PLZ', 'text', 'inputmode="numeric"', 'plz')}${fe('kunde.ort', 'Ort', 'text', '', 'ort')}</div>
+      </div>
+      <div class="karte form"><div class="k-titel">Betrag</div>
+        <label class="schalter"><input type="checkbox" data-h="ku" ${E.ku ? 'checked' : ''}><span>Kleinunternehmer (ohne Umsatzsteuer)</span></label>
+        ${fe('betrag', 'Rechnungsbetrag (Gesamtbetrag) € *', 'text', 'inputmode="decimal"', 'gesamt')}
+        <div class="zwei" id="ustFelder" style="${E.ku ? 'display:none' : ''}">${fe('netto', 'Nettobetrag €', 'text', 'inputmode="decimal"')}<label>USt-Satz %<input data-h="ustSatzProzent" inputmode="decimal" value="${L.zahl(L.num(E.ustSatz) * 100, 0)}"></label></div>
+        <p class="klein grau">Der Rechnungsbetrag ist der Originalbetrag der Rechnung und wird unverändert übernommen. Negative Beträge = Stornorechnung/Gutschrift.</p>
+      </div>
+      <div class="k-titel aussen">Positionen</div>
+      <div id="impPos"></div>
+      <button class="btn hell voll" id="impPosNeu">+ Position hinzufügen</button>
+      <div class="karte form"><div class="k-titel">Zahlungsstatus</div>
+        <label>Status<select data-h="zahlStatus">${[['offen', 'Offen (noch nicht bezahlt)'], ['bezahlt', 'Vollständig bezahlt'], ['teilweise', 'Teilweise bezahlt']].map(x => `<option value="${x[0]}" ${E.zahlStatus === x[0] ? 'selected' : ''}>${x[1]}</option>`).join('')}</select></label>
+        <div id="impZahl"></div>
+        <div class="zeile"><span>Noch offen</span><b id="impOffen"></b></div>
+        ${fe('storniertDurch', 'Storniert durch Rechnung Nr. (nur falls storniert)')}
+      </div>
+      <div id="impFehler"></div>
+      <div class="leiste">${IMP.liste.length && !vorhanden ? '<button class="btn hell" id="impSkip">Überspringen</button>' : ''}<button class="btn primaer ${IMP.liste.length && !vorhanden ? '' : 'voll'}" id="impSave">${IMP.liste.length > IMP.index + 1 && !vorhanden ? 'Speichern & weiter' : 'Speichern'}</button></div>`,
+    { zurueck: vorhanden ? '#/rechnung/' + vorhanden.id : '#/import', tab: 're', leiste: true });
+
+    const betrag = () => L.parseZahl(E.betrag);
+    function posRender() {
+      $('#impPos').innerHTML = E.positionen.map((p, i) => `<div class="karte form pos" data-i="${i}"><div class="pos-kopf"><b>Position ${i + 1}</b><button class="btn mini rot-text" data-pdel="${i}">Entfernen</button></div>
+        <label>Beschreibung<textarea data-p="text" rows="2">${esc(p.text)}</textarea></label>
+        <div class="drei"><label>Menge<input data-p="menge" inputmode="decimal" value="${esc(p.menge)}"></label><label>Einheit<input data-p="einheit" value="${esc(p.einheit)}"></label><label>Einzelpreis €<input data-p="preis" inputmode="decimal" value="${esc(p.preis)}"></label></div></div>`).join('')
+        || '<p class="klein grau aussen">Keine Positionen erkannt. Optional hinzufügen – maßgeblich bleibt der Rechnungsbetrag.</p>';
+      $$('[data-pdel]').forEach(b => b.onclick = () => { E.positionen.splice(Number(b.dataset.pdel), 1); posRender(); pruefHinweis(); });
+    }
+    function zahlRender() {
+      const z = $('#impZahl');
+      if (E.zahlStatus === 'offen') z.innerHTML = '';
+      else if (E.zahlStatus === 'bezahlt') {
+        const d = (E.zahlungen[0] && E.zahlungen[0].datum) || '';
+        z.innerHTML = `<label class="${d ? '' : 'pruefen'}">Bezahlt am *<input type="date" data-zb="datum" value="${esc(d)}"></label>`;
+      } else {
+        if (!E.zahlungen.length) E.zahlungen.push({ datum: '', betrag: '', notiz: '' });
+        z.innerHTML = E.zahlungen.map((x, i) => `<div class="zwei" data-zi="${i}"><label>Zahlung ${i + 1} am<input type="date" data-z="datum" value="${esc(x.datum)}"></label><label>Betrag €<input data-z="betrag" inputmode="decimal" value="${esc(x.betrag)}"></label></div>`).join('')
+          + '<button class="btn hell voll" id="impZNeu">+ Weitere Zahlung</button>';
+        $('#impZNeu').onclick = () => { E.zahlungen.push({ datum: '', betrag: '', notiz: '' }); zahlRender(); };
+      }
+      offenAnzeigen();
+    }
+    function zahlungen() {
+      const g = betrag();
+      if (E.zahlStatus === 'offen' || !(g > 0)) return [];
+      if (E.zahlStatus === 'bezahlt') return [{ datum: (E.zahlungen[0] && E.zahlungen[0].datum) || '', betrag: L.round2(g), notiz: 'Import' }];
+      return E.zahlungen.filter(x => x.datum || String(x.betrag).trim()).map(x => ({ datum: x.datum, betrag: L.round2(L.parseZahl(x.betrag)), notiz: x.notiz || 'Import' }));
+    }
+    function offenAnzeigen() {
+      const g = betrag();
+      const b = zahlungen().reduce((s, x) => s + (L.num(x.betrag) || 0), 0);
+      $('#impOffen').textContent = g < 0 || E.storniertDurch ? L.eur(0) : L.eur(L.round2((g || 0) - b));
+    }
+    function pruefHinweis() {
+      const posSumme = L.round2(E.positionen.reduce((s, p) => s + L.posBetrag({ menge: L.parseZahl(p.menge), preis: L.parseZahl(p.preis) }), 0));
+      const vergleich = E.ku ? betrag() : (String(E.netto).trim() ? L.parseZahl(E.netto) : null);
+      const h = E.positionen.length && vergleich !== null && Math.abs(posSumme - vergleich) > 0.005
+        ? `<div class="karte warnrand"><p class="klein">Hinweis: Die Positionen ergeben ${L.eur(posSumme)}, der ${E.ku ? 'Rechnungsbetrag' : 'Nettobetrag'} ist ${L.eur(vergleich)}. Gespeichert wird der Originalbetrag – bitte Positionen prüfen.</p></div>` : '';
+      $('#impFehler').innerHTML = h;
+    }
+    posRender(); zahlRender(); pruefHinweis();
+
+    const set = e => {
+      const el = e.target;
+      if (el.dataset.h) {
+        const tl = el.dataset.h.split('.');
+        let o = E;
+        for (const k of tl.slice(0, -1)) o = o[k];
+        const k = tl[tl.length - 1];
+        if (el.type === 'checkbox') o[k] = el.checked; else if (k === 'ustSatzProzent') E.ustSatz = L.parseZahl(el.value) / 100; else o[k] = el.value;
+        if (k === 'ku') $('#ustFelder').style.display = E.ku ? 'none' : '';
+        if (k === 'zahlStatus') { if (e.type === 'change') zahlRender(); }
+        if ((k === 'ziel' || k === 'datum') && E.datum && String(E.ziel).trim() !== '' && e.type === 'change') { E.faellig = L.plusTage(E.datum, L.num(E.ziel)); const ff = $('[data-h=faellig]'); if (ff) ff.value = E.faellig; }
+        if (k === 'faellig' && E.datum && E.faellig && e.type === 'change') { E.ziel = Math.round((L.parseIso(E.faellig) - L.parseIso(E.datum)) / 86400000); const zf = $('[data-h=ziel]'); if (zf) zf.value = E.ziel; }
+        el.closest('label') && el.closest('label').classList.remove('pruefen');
+      } else if (el.dataset.p) {
+        E.positionen[Number(el.closest('[data-i]').dataset.i)][el.dataset.p] = el.value;
+      } else if (el.dataset.zb) {
+        E.zahlungen = [{ datum: el.value, betrag: '', notiz: '' }];
+        el.closest('label').classList.toggle('pruefen', !el.value);
+      } else if (el.dataset.z) {
+        E.zahlungen[Number(el.closest('[data-zi]').dataset.zi)][el.dataset.z] = el.value;
+      } else if (el.id === 'impKunde') {
+        const k = kundeVon(el.value);
+        E.kundeId = k ? k.id : '';
+        if (k) {
+          Object.assign(E.kunde, { nr: k.nr, anrede: k.anrede || '' });
+          for (const f of ['name', 'zusatz', 'strasse', 'plz', 'ort']) { if (!String(E.kunde[f] || '').trim()) { E.kunde[f] = k[f] || ''; const x = $(`[data-h="kunde.${f}"]`); if (x) x.value = E.kunde[f]; } }
+        } else E.kunde.nr = '';
+      }
+      offenAnzeigen(); pruefHinweis();
+    };
+    $('#inhalt').addEventListener('input', set); $('#inhalt').addEventListener('change', set);
+    $('#impPosNeu').onclick = () => { E.positionen.push({ text: '', menge: '1', einheit: 'Psch.', preis: '' }); posRender(); };
+    const skip = $('#impSkip');
+    if (skip) skip.onclick = () => { IMP.meldungen.push((datei ? datei.name : 'Eintrag') + ': übersprungen.'); IMP.index++; importNaechste(); };
+
+    $('#impSave').onclick = async () => {
+      const f = [];
+      const nr = String(E.nr || '').trim();
+      const g = betrag();
+      if (!nr) f.push('Bitte die Original-Rechnungsnummer eintragen.');
+      const dup = nr && doppelteNr(nr, E.id);
+      if (dup) f.push(`Die Rechnungsnummer ${dup.nr} ist bereits vorhanden (${dup.historisch ? 'importiert' : 'in der App erstellt'}). Bestehende Rechnungen werden nicht überschrieben.`);
+      if (!E.datum) f.push('Bitte das Rechnungsdatum eintragen.');
+      if (!String(E.kunde.name || '').trim()) f.push('Bitte den Kunden (Name/Firma) eintragen.');
+      if (!g) f.push('Bitte den Rechnungsbetrag eintragen.');
+      if (E.von && E.bis && E.bis < E.von) f.push('Der Leistungszeitraum ist ungültig (bis vor von).');
+      const z = zahlungen();
+      if (g > 0 && E.zahlStatus !== 'offen') {
+        if (!z.length || z.some(x => !x.datum)) f.push('Bitte das Datum jeder Zahlung eintragen.');
+        if (z.some(x => !(x.betrag > 0))) f.push('Bitte für jede Zahlung einen Betrag eintragen.');
+        if (L.round2(z.reduce((s, x) => s + x.betrag, 0)) > L.round2(g)) f.push('Die Zahlungen sind höher als der Rechnungsbetrag.');
+      }
+      if (!E.ku && String(E.netto).trim() && Math.abs(L.parseZahl(E.netto)) > Math.abs(g)) f.push('Der Nettobetrag ist höher als der Rechnungsbetrag.');
+      if (f.length) {
+        $('#impFehler').innerHTML = `<div class="karte warnrand" id="impFehlerKarte">${f.map(x => `<p class="rottext">${esc(x)}</p>`).join('')}</div>`;
+        $('#impFehlerKarte').scrollIntoView({ behavior: 'smooth', block: 'center' });
+        return;
+      }
+      const jetzt = new Date().toISOString();
+      const ziel = String(E.ziel).trim() === '' ? (E.faellig ? Math.round((L.parseIso(E.faellig) - L.parseIso(E.datum)) / 86400000) : L.num(S.einst.zahlungsziel)) : L.num(E.ziel);
+      const r = {
+        id: E.id, historisch: true, art: g < 0 ? 'storno' : 'rechnung', nr, datum: E.datum, von: E.von || '', bis: E.bis || (E.von ? L.monatsende(E.von) : ''),
+        ziel, faellig: E.faellig || L.plusTage(E.datum, ziel), kundeId: E.kundeId || '', kunde: Object.assign({}, E.kunde),
+        objekt: String(E.objekt || '').trim(), angebotNr: String(E.angebotNr || '').trim(), ku: !!E.ku, ustSatz: E.ku ? 0 : L.num(E.ustSatz),
+        betrag: L.round2(g), netto: !E.ku && String(E.netto).trim() ? L.round2(L.parseZahl(E.netto)) : '',
+        positionen: E.positionen.filter(p => String(p.text).trim() || String(p.preis).trim()).map(p => ({ text: String(p.text).trim(), menge: String(p.menge).trim() === '' ? 1 : L.parseZahl(p.menge), einheit: String(p.einheit).trim(), preis: L.parseZahl(p.preis) })),
+        zahlungen: g > 0 ? z : [], storniertDurch: String(E.storniertDurch || '').trim() || undefined,
+        dateiId: vorhanden ? vorhanden.dateiId || '' : '', dateiName: vorhanden ? vorhanden.dateiName || '' : '',
+        importiert: vorhanden ? vorhanden.importiert : jetzt, erstellt: vorhanden ? vorhanden.erstellt : jetzt, geaendert: jetzt
+      };
+      if (!r.storniertDurch) delete r.storniertDurch;
+      let dateiRec = null;
+      if (datei) {
+        dateiRec = { id: 'd' + uid(), name: datei.name, mime: 'application/pdf', groesse: datei.u8.length, hash: datei.hash, base64: zuB64(datei.u8), erstellt: jetzt };
+        r.dateiId = dateiRec.id; r.dateiName = datei.name;
+      }
+      // Kontrolle direkt vor dem Speichern gegen den gespeicherten Stand (nichts überschreiben)
+      const frisch = await DB.alle('rechnungen');
+      if (frisch.some(x => x.nr && x.id !== r.id && L.nrSchluessel(x.nr) === L.nrSchluessel(r.nr))) { toast('Rechnungsnummer ' + r.nr + ' ist bereits vorhanden', 'rot'); return; }
+      if (!vorhanden && frisch.some(x => x.id === r.id)) { toast('Diese Rechnung wurde bereits gespeichert', 'rot'); return; }
+      await DB.speichereMitDatei('rechnungen', r, dateiRec);
+      await laden();
+      if (vorhanden) { toast('Angaben gespeichert', 'ok'); gehe('#/rechnung/' + r.id); return; }
+      IMP.gespeichert++;
+      if (IMP.liste.length) { toast('Rechnung ' + r.nr + ' importiert', 'ok'); IMP.index++; return importNaechste(); }
+      toast('Rechnung ' + r.nr + ' importiert', 'ok');
+      gehe('#/rechnung/' + r.id);
+    };
+  }
+
+  function historischDetail(r) {
+    const i = reInfo(r);
+    const storno = r.art === 'storno';
+    const k = r.kunde || {};
+    let original = null;
+    seite(r.nr, `
+      <div class="karte">
+        <div class="zeile"><span class="gross-name">${esc(k.name)}</span>${chip(i.status)}</div>
+        <div class="klein grau">${L.dt(r.datum)}${r.objekt ? ' · ' + esc(r.objekt) : ''}${r.von ? '<br>Leistungszeitraum ' + L.dt(r.von) + ' – ' + L.dt(r.bis) : ''}</div>
+        <div class="zeile gesamt"><span>Gesamtbetrag</span><b>${L.eur(i.gesamt)}</b></div>
+        ${storno ? '' : `<div class="zeile"><span>Bezahlt</span><b>${L.eur(i.bezahlt)}</b></div><div class="zeile"><span>Offen</span><b class="${i.offen > 0 ? 'rottext' : ''}">${L.eur(i.offen)}</b></div>
+        <div class="klein grau">Fällig am ${L.dt(r.faellig)}${r.storniertDurch ? ' · storniert durch ' + esc(r.storniertDurch) : ''}</div>`}
+        <p class="klein"><span class="chip grau">Importiert</span> Historische Rechnung – Nummer, Datum und Betrag sind Originalwerte (importiert am ${L.dt(String(r.importiert || '').slice(0, 10))}).</p>
+      </div>
+      ${r.dateiId ? `<div class="schnell"><button class="btn gross primaer" id="origTeilen">Original-PDF teilen</button><button class="btn gross hell" id="origAnsehen">Original-PDF ansehen</button></div>`
+        : `<div class="karte"><p class="klein grau">Kein Original-PDF gespeichert.</p><label class="btn hell voll datei">Original-PDF hinzufügen<input type="file" id="origNeu" accept="application/pdf,.pdf"></label></div>`}
+      <div class="karte"><div class="k-titel">Rechnungsanschrift</div><p class="klein">${[k.name, k.zusatz, k.strasse, [k.plz, k.ort].filter(Boolean).join(' ')].filter(Boolean).map(esc).join('<br>')}${k.nr ? '<br><span class="grau">Kundennummer ' + esc(k.nr) + '</span>' : ''}</p></div>
+      ${storno || r.storniertDurch ? '' : `<div class="karte"><div class="k-titel">Zahlungseingänge</div>
+        ${(r.zahlungen || []).length ? r.zahlungen.map((z, n) => `<div class="listzeile"><div><b>${L.eur(z.betrag)}</b><small>${L.dt(z.datum)}${z.notiz ? ' · ' + esc(z.notiz) : ''}</small></div><button class="btn mini rot-text" data-zdel="${n}">Entfernen</button></div>`).join('') : '<p class="leer">Noch keine Zahlung erfasst.</p>'}
+        ${i.offen > 0 ? '<button class="btn gross primaer voll" id="zahlung">Zahlung erfassen</button>' : ''}</div>`}
+      <div class="karte"><div class="k-titel">Positionen</div>
+        ${(r.positionen || []).length ? r.positionen.map(p => `<div class="listzeile"><div><b>${esc(p.text)}</b><small>${L.menge(p.menge)} ${esc(p.einheit)} × ${L.eur(p.preis)}</small></div><b>${L.eur(L.posBetrag(p))}</b></div>`).join('') : '<p class="leer">Keine Positionen erfasst.</p>'}</div>
+      <div class="karte aktionen"><div class="k-titel">Weitere Aktionen</div>
+        <a class="btn hell voll" href="#/import/${r.id}">Angaben korrigieren</a>
+        <button class="btn hell voll rot-text" id="impDel">Import entfernen</button>
+        <p class="klein grau">„Import entfernen“ löscht nur den Eintrag in der App (z. B. bei versehentlich doppelt importierten Rechnungen) – nicht die versendete Rechnung.</p></div>`,
+    { zurueck: '#/rechnungen', tab: 're' });
+    if (r.dateiId) {
+      DB.datei(r.dateiId).then(d => { original = d ? new File([ausB64(d.base64)], d.name || (r.nr + '.pdf'), { type: 'application/pdf' }) : null; });
+      $('#origTeilen').onclick = () => { if (original) teilen(original, r.nr); else toast('PDF wird geladen …'); };
+      $('#origAnsehen').onclick = () => {
+        if (!original) { toast('PDF wird geladen …'); return; }
+        const url = URL.createObjectURL(original);
+        const w = window.open(url, '_blank');
+        if (!w) location.href = url;
+        setTimeout(() => URL.revokeObjectURL(url), 120000);
+      };
+    } else {
+      $('#origNeu').onchange = async e => {
+        const f = e.target.files[0];
+        if (!f) return;
+        const u8 = new Uint8Array(await f.arrayBuffer());
+        const hash = await pruefsumme(u8);
+        if ((await DB.dateiInfos()).some(x => x.hash === hash)) { toast('Diese PDF ist bereits gespeichert', 'rot'); return; }
+        const jetzt = new Date().toISOString();
+        const d = { id: 'd' + uid(), name: f.name, mime: 'application/pdf', groesse: u8.length, hash, base64: zuB64(u8), erstellt: jetzt };
+        const neu = klon(r); neu.dateiId = d.id; neu.dateiName = f.name; neu.geaendert = jetzt;
+        await DB.speichereMitDatei('rechnungen', neu, d); await laden();
+        toast('Original-PDF gespeichert', 'ok'); route();
+      };
+    }
+    const z = $('#zahlung');
+    if (z) z.onclick = async () => {
+      const w = await dialog('Zahlung erfassen', `<label>Betrag €<input name="betrag" inputmode="decimal" value="${L.zahl(i.offen, 2)}"></label>
+        <label>Datum<input name="datum" type="date" value="${L.heute()}"></label><label>Notiz (optional)<input name="notiz"></label>`,
+      [{ text: 'Abbrechen', art: 'hell' }, { text: 'Speichern', art: 'primaer', wert: 'werte', pruefe: x => L.parseZahl(x.betrag) > 0 && !!x.datum }]);
+      if (!w) return;
+      const neu = klon(r);
+      neu.zahlungen = (neu.zahlungen || []).concat({ datum: w.datum, betrag: L.round2(L.parseZahl(w.betrag)), notiz: w.notiz });
+      neu.geaendert = new Date().toISOString();
+      await DB.speichere('rechnungen', neu); await laden();
+      toast('Zahlung gespeichert', 'ok'); route();
+    };
+    $$('[data-zdel]').forEach(b => b.onclick = async () => {
+      if (!await bestaetigen('Zahlung entfernen?', 'Die Zahlung wird aus der Rechnung entfernt.', 'Entfernen', true)) return;
+      const neu = klon(r); neu.zahlungen.splice(Number(b.dataset.zdel), 1);
+      await DB.speichere('rechnungen', neu); await laden(); route();
+    });
+    $('#impDel').onclick = async () => {
+      const w = await dialog('Import entfernen?', `<p>Die importierte Rechnung <b>${esc(r.nr)}</b>${r.dateiId ? ' und die gespeicherte Original-PDF werden' : ' wird'} aus der App entfernt.</p><label>Zur Bestätigung die Rechnungsnummer eingeben<input name="nr" autocomplete="off"></label>`,
+        [{ text: 'Abbrechen', art: 'hell' }, { text: 'Entfernen', art: 'rot', wert: 'werte', pruefe: x => x.nr.trim().toUpperCase() === r.nr.toUpperCase() }]);
+      if (!w) return;
+      await DB.loescheMitDatei('rechnungen', r.id, r.dateiId); await laden();
+      toast('Import entfernt'); gehe('#/import');
+    };
   }
 
   // ------------------------------------------------------------------ Router
@@ -1030,6 +1455,11 @@
       case 'einstellungen': return einstellungen();
       case 'sicherung': return sicherung();
       case 'hilfe': return hilfe();
+      case 'import': {
+        if (!t[1]) return importStart();
+        const r = S.rechnungen.find(x => x.id === t[1] && x.historisch);
+        return r ? importFormular(null, null, '', r) : gehe('#/import');
+      }
       default: gehe('#/');
     }
   }

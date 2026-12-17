@@ -148,14 +148,60 @@
     const n = Number(s.slice(p.length));
     return isNaN(n) ? 0 : n;
   }
+  // Jahr + laufende Nummer aus beliebigen Rechnungsnummern (RE2027-001, RE2026020, RE-2026-020, 2026-19)
+  function nummerTeile(nr) {
+    const m = /^\s*[A-Za-z]*[-\s]?((?:19|20)\d{2})[-\/\s.]?(\d{1,5})\s*$/.exec(String(nr || ''));
+    return m ? { jahr: Number(m[1]), lfd: Number(m[2]) } : null;
+  }
+  const nrSchluessel = nr => String(nr || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
+  // Rechnungsnummer im Format des Jahres: bis (reFormatNeuAb − 1) RE2026020, ab reFormatNeuAb RE2027-001
+  function reNummer(j, lfd, einst) {
+    const ab = Number(einst.reFormatNeuAb);
+    const n = String(lfd).padStart(3, '0');
+    return ab && j >= ab ? einst.rePrefix + j + '-' + n : einst.rePrefix + j + n;
+  }
   function naechsteNummer(art, datum, einst, vorhandene) {
     const j = jahr(datum);
     const k = art === 'RE' ? einst.reKreis : einst.angKreis;
     const prefix = art === 'RE' ? einst.rePrefix : einst.angPrefix;
     let max = (k && Number(k.jahr) === j) ? num(k.letzte) : 0;
     for (const nr of vorhandene) max = Math.max(max, lfdAusNummer(nr, prefix, j));
-    const lfd = String(max + 1).padStart(3, '0');
-    return art === 'RE' ? prefix + j + lfd : prefix + '-' + j + '-' + lfd;
+    if (art !== 'RE') {
+      const lfd = String(max + 1).padStart(3, '0');
+      return prefix + '-' + j + '-' + lfd;
+    }
+    // Rechnungen: auch historische/importierte Nummern des Jahres berücksichtigen, nie eine vorhandene Nummer erneut vergeben
+    for (const nr of vorhandene) { const t = nummerTeile(nr); if (t && t.jahr === j) max = Math.max(max, t.lfd); }
+    const belegt = new Set(vorhandene.map(nrSchluessel));
+    let lfd = max + 1;
+    while (belegt.has(nrSchluessel(reNummer(j, lfd, einst)))) lfd++;
+    return reNummer(j, lfd, einst);
+  }
+
+  // ---------- Kleinunternehmerregelung (§ 19 UStG, Fassung ab 2025)
+  // Vereinnahmte Entgelte einer Rechnung im Jahr j: Zahlungseingänge des Jahres, höchstens bis zum Rechnungsbetrag,
+  // bei Rechnungen mit Umsatzsteuer nur der Nettoanteil. Stornierte Rechnungen und Stornobelege zählen nicht.
+  function vereinnahmt(r, gesamt, netto, j) {
+    if (!r.nr || r.art === 'storno' || r.storniertDurch || !(gesamt > 0)) return 0;
+    const zs = (r.zahlungen || []).slice().sort((a, b) => String(a.datum).localeCompare(String(b.datum)));
+    let bisher = 0, imJahr = 0;
+    for (const z of zs) {
+      const b = Math.max(0, Math.min(num(z.betrag), gesamt - bisher));
+      bisher += b;
+      if (jahr(z.datum) === j) imJahr += b;
+    }
+    return round2(imJahr * (netto > 0 && netto < gesamt ? netto / gesamt : 1));
+  }
+  // Prüfung für das Kalenderjahr j. entgelte(y) liefert den maßgeblichen Gesamtumsatz des Jahres y.
+  function kuPruefung(j, gruendungsjahr, entgelte, grenzeVorjahr, grenzeLfd) {
+    const gj = Number(gruendungsjahr) || 0;
+    const gV = num(grenzeVorjahr) || 25000, gL = num(grenzeLfd) || 100000;
+    if (gj && j < gj) return { art: 'vorGruendung', jahr: j };
+    const lfd = round2(entgelte(j));
+    if (gj && j === gj) return { art: 'gruendungsjahr', jahr: j, lfd, grenzeLfd: gV, ok: lfd <= gV };
+    const vj = round2(entgelte(j - 1));
+    return { art: 'regel', jahr: j, vorjahr: j - 1, vj, grenzeVorjahr: gV, lfd, grenzeLfd: gL, vjOk: vj <= gV, lfdOk: lfd <= gL, ok: vj <= gV && lfd <= gL,
+      vorjahrGruendung: gj === j - 1 };
   }
 
   // ---------- Zahlungsstatus (wie Rechnungsliste)
@@ -184,6 +230,6 @@
   const api = { INTERVALLE, EINHEITEN, MONATE, round2, num, iso, parseIso, heute, plusTage, monatsende, dt, jahr,
     zahl, eur, menge, parseZahl, einsaetze, posBetrag, angebotSummen, angebotSummenZeilen, rechnungSummen,
     rechnungSummenZeilen, platzhalterRechnung, platzhalterAngebot, rechnungDaten, anredeZeile, lfdAusNummer,
-    naechsteNummer, bezahlt, rechnungStatus, offen, angebotStatus };
+    naechsteNummer, nummerTeile, nrSchluessel, reNummer, vereinnahmt, kuPruefung, bezahlt, rechnungStatus, offen, angebotStatus };
   if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.Logik = api;
 })(typeof self !== 'undefined' ? self : this);
