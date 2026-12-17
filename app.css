@@ -2,23 +2,32 @@
   --gruen: #1F4E3D; --gruen2: #2F6B4F; --hell: #E6EFE9; --bg: #F4F6F5; --karte: #fff; --text: #1E2A24; --grau: #5F6B66; --linie: #E1E6E3;
   --rot: #B42318; --rotbg: #FDECEA; --warn: #9A5B00; --warnbg: #FDF1DE; --ok: #1F7A45; --okbg: #E6F4EA; --blau: #1D4E89; --blaubg: #E8EFF8;
   --r: 14px; --oben: env(safe-area-inset-top); --unten: env(safe-area-inset-bottom);
+  --tab-h: 56px; --leiste-h: 67px;
 }
 * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
 html, body { margin: 0; background: var(--bg); color: var(--text); font: 16px/1.4 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Arial, sans-serif; }
-body { padding-bottom: calc(70px + var(--unten)); }
-body.mit-leiste { padding-bottom: calc(150px + var(--unten)); }
+/* App-Rahmen für alle Seiten: Das Dokument selbst scrollt nie. Der Rahmen ist am Bildschirm fixiert –
+   Kopf oben, nur #inhalt scrollt, Navigation immer unten (inkl. Safe Area). */
+html { height: 100%; overflow: hidden; }
+body { position: fixed; inset: 0; display: flex; flex-direction: column; overflow: hidden; overscroll-behavior: none; }
 a { color: var(--gruen2); text-decoration: none; }
 
-#kopf { position: sticky; top: 0; z-index: 10; display: grid; grid-template-columns: 90px 1fr 90px; align-items: center;
+#kopf { flex: none; position: relative; z-index: 10; display: grid; grid-template-columns: 90px 1fr 90px; align-items: center;
   padding: calc(var(--oben) + 8px) 12px 10px; background: var(--gruen); color: #fff; }
 #kopf h1 { margin: 0; font-size: 18px; text-align: center; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 #kopf .zurueck, #kopf .kopf-btn { color: #fff; font-size: 16px; padding: 6px 0; }
 #kopf .kopf-btn { text-align: right; font-weight: 600; }
+/* Firmenlogo oben rechts auf der Startseite: dezent auf weißem Feld, Originalfarben und Seitenverhältnis bleiben erhalten.
+   Negative Ränder: das Feld beeinflusst die Kopfhöhe nicht (Kopf ist auf allen Seiten gleich hoch). */
+#kopf .kopf-logo { justify-self: end; display: flex; align-items: center; margin: -4px 0; padding: 4px 6px; background: #fff; border-radius: 7px; box-shadow: 0 1px 3px rgba(0,0,0,.18); }
+#kopf .kopf-logo img { display: block; height: 22px; width: auto; max-width: 76px; object-fit: contain; }
 
-#inhalt { padding: 14px 14px 20px; max-width: 720px; margin: 0 auto; }
-#tabs { position: fixed; bottom: 0; left: 0; right: 0; z-index: 10; display: flex; background: rgba(255,255,255,.96); border-top: 1px solid var(--linie);
+#inhalt { flex: 1 1 auto; min-height: 0; overflow-x: hidden; overflow-y: auto; -webkit-overflow-scrolling: touch; overscroll-behavior-y: contain;
+  padding: 14px max(14px, calc((100% - 692px) / 2)) 20px; }
+body.mit-leiste #inhalt { padding-bottom: calc(20px + var(--leiste-h)); }
+#tabs { flex: none; position: relative; z-index: 10; display: flex; height: calc(var(--tab-h) + 1px + var(--unten)); background: rgba(255,255,255,.96); border-top: 1px solid var(--linie);
   padding-bottom: var(--unten); backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px); }
-#tabs a { flex: 1; display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 7px 0 6px; color: #8A948F; font-size: 11px; }
+#tabs a { flex: 1; height: var(--tab-h); display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; padding: 0; color: #8A948F; font-size: 11px; }
 #tabs a svg { width: 26px; height: 26px; }
 #tabs a.aktiv { color: var(--gruen); font-weight: 600; }
 
@@ -106,7 +115,7 @@ textarea { resize: vertical; }
 .aktionen .btn { justify-content: flex-start; }
 .text h3 { margin: 14px 0 4px; font-size: 16px; color: var(--gruen); } .text h3:first-child { margin-top: 0; }
 
-.leiste { position: fixed; left: 0; right: 0; bottom: calc(62px + var(--unten)); z-index: 9; display: flex; gap: 8px; padding: 10px 14px;
+.leiste { position: fixed; left: 0; right: 0; bottom: calc(var(--tab-h) + 1px + var(--unten)); height: var(--leiste-h); align-items: center; z-index: 9; display: flex; gap: 8px; padding: 10px 14px;
   background: rgba(244,246,245,.96); border-top: 1px solid var(--linie); backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px); }
 .leiste .btn { flex: 1; padding-left: 8px; padding-right: 8px; }
 .leiste .btn.voll { margin-top: 0; }
@@ -120,6 +129,5 @@ textarea { resize: vertical; }
   padding: 13px 18px; border-radius: 12px; font-weight: 600; box-shadow: 0 6px 20px rgba(0,0,0,.18); transition: opacity .5s; pointer-events: none; }
 .toast.ok { background: var(--ok); } .toast.rot { background: var(--rot); } .toast.weg { opacity: 0; }
 @media (min-width: 700px) { .kacheln { grid-template-columns: repeat(4, 1fr); } }
-html, body { overflow-x: hidden; }
 .zwei > *, .drei > * { min-width: 0; }
 input[type=date] { min-width: 0; display: block; }

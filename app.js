@@ -152,7 +152,8 @@
 
   function seite(titel, inhalt, opt) {
     opt = opt || {};
-    $('#kopf').innerHTML = `${opt.zurueck ? `<a class="zurueck" href="${opt.zurueck}">‹ Zurück</a>` : '<span></span>'}<h1>${esc(titel)}</h1>${opt.rechts || '<span></span>'}`;
+    const logo = opt.logo && S.logo && S.logo.base64 ? `<span class="kopf-logo"><img src="data:${S.logo.mime || 'image/jpeg'};base64,${S.logo.base64}" alt="Firmenlogo"></span>` : '';
+    $('#kopf').innerHTML = `${opt.zurueck ? `<a class="zurueck" href="${opt.zurueck}">‹ Zurück</a>` : '<span></span>'}<h1>${esc(titel)}</h1>${opt.rechts || logo || '<span></span>'}`;
     $('#inhalt').innerHTML = inhalt;
     $('#inhalt').scrollTop = 0;
     window.scrollTo(0, 0);
@@ -255,7 +256,7 @@
       ${monats}${ku}
       <div class="karte"><div class="k-titel">Zuletzt bearbeitet</div>
         ${letzte.length ? letzte.map(b => b._ang ? angZeile(b) : reZeile(b)).join('') : '<p class="leer">Noch keine Belege.</p>'}</div>
-      <p class="fuss">${esc(backupText())}</p>`, { tab: 'start' });
+      <p class="fuss">${esc(backupText())}</p>`, { tab: 'start', logo: true });
     $$('[data-folge]').forEach(b => b.onclick = async () => {
       const liste = b.dataset.folge === 'alle' ? kand : [kand[Number(b.dataset.folge)]];
       let id;
@@ -1036,6 +1037,11 @@
   function gehe(h) { if (location.hash === h) { neuerInhalt(); route(); } else location.hash = h; }
   function neuerInhalt() { const alt = $('#inhalt'); const n = alt.cloneNode(false); alt.replaceWith(n); }
   window.addEventListener('hashchange', () => { neuerInhalt(); route(); });
+  // iOS: Nach dem Schließen der Tastatur kann das Dokument verschoben bleiben – Rahmen wieder an den Bildschirm setzen.
+  document.addEventListener('focusout', () => setTimeout(() => {
+    const a = document.activeElement;
+    if (!(a && /^(INPUT|SELECT|TEXTAREA)$/.test(a.tagName)) && (window.scrollY || window.scrollX)) window.scrollTo(0, 0);
+  }, 120));
 
   async function start() {
     $('#tabs').innerHTML = [['start', '#/', 'Start'], ['re', '#/rechnungen', 'Rechnungen'], ['ang', '#/angebote', 'Angebote'], ['kunden', '#/kunden', 'Kunden'], ['mehr', '#/mehr', 'Mehr']]
