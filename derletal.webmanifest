@@ -1,12 +1,12 @@
 {
-  "name": "Derletal – Angebote & Rechnungen",
+  "name": "Derletal",
   "short_name": "Derletal",
   "lang": "de",
   "start_url": "./",
   "scope": "./",
   "display": "standalone",
-  "background_color": "#FFFFFF",
-  "theme_color": "#1F4E3D",
+  "background_color": "#F6F7F9",
+  "theme_color": "#0064AF",
   "icons": [
     {
       "src": "icons/derletal-apple-touch-180.png",

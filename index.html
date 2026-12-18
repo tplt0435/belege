@@ -1,38 +1,37 @@
 <!DOCTYPE html>
-<html lang="de">
+<html lang="de" data-theme="light">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta name="theme-color" content="#1F4E3D">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; font-src 'self'; script-src 'self'; worker-src 'self' blob:; connect-src 'self' https://api.github.com; object-src 'none'; frame-src blob:; base-uri 'self'; form-action 'none'">
+<meta name="theme-color" content="#F6F7F9">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
-<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
 <meta name="apple-mobile-web-app-title" content="Derletal">
 <meta name="format-detection" content="telephone=no">
 <meta name="robots" content="noindex, nofollow">
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; script-src 'self'; connect-src 'self'; object-src 'none'; frame-src blob:; base-uri 'self'; form-action 'none'">
-<title>Angebote &amp; Rechnungen</title>
+<title>Derletal</title>
 <link rel="manifest" href="derletal.webmanifest">
 <link rel="apple-touch-icon" sizes="180x180" href="icons/derletal-apple-touch-180.png">
 <link rel="icon" type="image/png" sizes="32x32" href="icons/derletal-favicon-32.png">
 <link rel="icon" type="image/png" sizes="192x192" href="icons/derletal-icon-192.png">
-<link rel="stylesheet" href="app.css">
+<link rel="preload" href="vendor/inter-5.3.2/inter-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="css/tokens.css">
+<link rel="stylesheet" href="css/basis.css">
+<link rel="stylesheet" href="css/komponenten.css">
+<link rel="stylesheet" href="css/layout.css">
+<link rel="stylesheet" href="css/seiten.css">
+<link rel="stylesheet" href="css/app.css">
+<script src="js/start/design.js"></script>
+<script src="lib/logic.js"></script>
+<script src="lib/pdf.js"></script>
+<script src="lib/pdftext.js"></script>
+<script src="lib/scanner.js"></script>
+<script type="module" src="js/main.js"></script>
 </head>
 <body>
-<div id="start" aria-hidden="true"><img src="icons/logo-start.png" width="720" height="219" alt=""></div>
-<header id="kopf"></header>
-<main id="inhalt"><div class="karte"><p>Lädt …</p></div></main>
-<div id="leiste"></div>
-<nav id="tabs"></nav>
+<div id="app"><div class="laden-voll"><img src="icons/logo-start.png" alt="Derletal"></div></div>
 <noscript>Bitte JavaScript aktivieren.</noscript>
-<script src="rahmen.js"></script>
-<script src="logic.js"></script>
-<script src="pdf.js"></script>
-<script src="pdftext.js"></script>
-<script src="scanner.js"></script>
-<script src="db.js"></script>
-<script src="sicherungen.js"></script>
-<script src="dienste.js"></script>
-<script src="app.js"></script>
 </body>
 </html>
