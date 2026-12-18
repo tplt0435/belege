@@ -227,7 +227,17 @@
     return 'Offen';
   }
 
-  const api = { INTERVALLE, EINHEITEN, MONATE, round2, num, iso, parseIso, heute, plusTage, monatsende, dt, jahr,
+  // Individueller Kundenpreis für eine Leistung (Kunde.preise = [{ leistungId, preis }]); sonst Standardpreis der Leistung.
+  // Ergebnis: { preis: Zahl | '', quelle: 'kunde' | 'standard' | '' }
+  function kundenPreis(kunde, leistung) {
+    if (!leistung) return { preis: '', quelle: '' };
+    const e = kunde && Array.isArray(kunde.preise) ? kunde.preise.find(x => x.leistungId === leistung.id && x.preis !== '' && x.preis !== null && x.preis !== undefined && !isNaN(Number(x.preis))) : null;
+    if (e) return { preis: round2(Number(e.preis)), quelle: 'kunde' };
+    const st = leistung.preis;
+    return st === '' || st === null || st === undefined ? { preis: '', quelle: '' } : { preis: Number(st), quelle: 'standard' };
+  }
+
+  const api = { kundenPreis, INTERVALLE, EINHEITEN, MONATE, round2, num, iso, parseIso, heute, plusTage, monatsende, dt, jahr,
     zahl, eur, menge, parseZahl, einsaetze, posBetrag, angebotSummen, angebotSummenZeilen, rechnungSummen,
     rechnungSummenZeilen, platzhalterRechnung, platzhalterAngebot, rechnungDaten, anredeZeile, lfdAusNummer,
     naechsteNummer, nummerTeile, nrSchluessel, reNummer, vereinnahmt, kuPruefung, bezahlt, rechnungStatus, offen, angebotStatus };

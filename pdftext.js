@@ -513,6 +513,19 @@
           for (const k of kand) { const w = wertRe.exec(k); if (w) return w; }
         }
       }
+      // Wert in einer Nachbarzeile (±3,5 mm) rechts der Beschriftung – z. B. Tabellenzellen mit unterschiedlicher Höhe
+      for (let zi = 0; zi < alle.length; zi++) {
+        const z = alle[zi];
+        for (const c of z.zellen) {
+          if (!re.test(c.s) || c.s.replace(re, '').replace(/[\s:.-]/g, '').length > 3) continue;
+          const nachbarn = alle.filter(y => y !== z && y.seite === z.seite && Math.abs(y.oben - z.oben) <= 3.5).sort((a, b) => Math.abs(a.oben - z.oben) - Math.abs(b.oben - z.oben));
+          for (const y of nachbarn) {
+            const rechts = y.zellen.filter(d => d.x > c.x + 5).map(d => d.s).join(' ');
+            const w = wertRe.exec(rechts);
+            if (w) return w;
+          }
+        }
+      }
       return null;
     };
     let m;
@@ -557,7 +570,7 @@
 
     // Empfängeranschrift: linke Spalte im Adressfeld (unterhalb der Absenderzeile)
     const eig = [eigene.name, eigene.strasse].filter(Boolean).map(x => x.toLowerCase());
-    const kandAbs = alle.filter(z => z.seite === 0 && z.oben < 110 && z.zellen.some(c => c.x < 100 && /·|\|/.test(c.s) && c.g < 9 && /\d{5}/.test(c.s)));
+    const kandAbs = alle.filter(z => z.seite === 0 && z.oben < 110 && z.zellen.some(c => c.x < 100 && /·|\||\s[-–•]\s/.test(c.s) && c.g < 9 && /\d{5}/.test(c.s)));
     const eigName = String(eigene.name || '').toLowerCase();
     // Absenderzeile über dem Anschriftfeld: bevorzugt die Zeile mit eigenem Namen und PLZ, sonst die letzte passende
     const absender = (eigName && kandAbs.filter(z => z.text.toLowerCase().indexOf(eigName) >= 0).pop()) || kandAbs.pop();
@@ -569,7 +582,7 @@
       if (!links.length) continue;
       const t = links.map(c => c.s).join(' ').trim();
       if (!t || /^(RECHNUNG|Rechnung|Objekt:|Bezug:)/.test(t) || z.g > 14) { if (adr.length) break; continue; }
-      if (eig.some(e => t.toLowerCase().indexOf(e) >= 0) && /·|\|/.test(t)) continue;
+      if (eig.some(e => t.toLowerCase().indexOf(e) >= 0) && /·|\||\s[-–•]\s/.test(t)) continue;
       if (adr.length && z.oben - adr[adr.length - 1].oben > 9) break;
       adr.push({ t, oben: z.oben });
     }
@@ -587,7 +600,9 @@
 
     // Positionen: zwischen Tabellenkopf und Summenzeile
     const kopfI = alle.findIndex(z => /\bPos\.?\b/i.test(z.text) && /Beschreibung|Leistung|Bezeichnung|Artikel|Text/i.test(z.text));
-    if (kopfI >= 0) {
+    const spalten = kopfI >= 0 ? positionenSpalten(alle, kopfI) : null;
+    if (spalten && spalten.length) r.positionen = spalten;
+    else if (kopfI >= 0) {
       const posRe = new RegExp('^(\\d{1,3})\\s+(.+?)\\s+(-?[\\d.,]*\\d)\\s+(\\S+(?:\\s?\\(e\\))?)\\s+' + BETRAG + '\\s*€?\\s+' + BETRAG + '\\s*€?$');
       const posRe2 = new RegExp('^(\\d{1,3})\\s+(.+?)\\s+' + BETRAG + '\\s*€?$');   // Pos., Text, Betrag
       let zuletzt = null, nachKopf = false;
@@ -617,6 +632,120 @@
     return r;
   }
 
-  const api = { inflate, lesen, analysieren, isoDatum, betrag };
+  // Positionstabelle über die Spalten des Tabellenkopfs lesen (unabhängig vom Layout):
+  // Kopfzeilen (auch umbrochen, z. B. „Einhei“/„t“) zusammenführen, Spalten bestimmen, jede Zeile mit Betrag
+  // ist eine Position; Textzeilen ohne Betrag gehören zur vertikal nächstgelegenen Position (umbrochene Beschreibung).
+  function positionenSpalten(alle, kopfI) {
+    const k0 = alle[kopfI];
+    const kopfZeilen = alle.filter(z => z.seite === k0.seite && Math.abs(z.oben - k0.oben) <= 3.5);
+    const frag = [];
+    for (const z of kopfZeilen.sort((a, b) => a.oben - b.oben)) for (const c of z.zellen) {
+      // Zelle „Pos. Beschreibung“ in zwei Spalten teilen
+      const m = /^(Pos\.?|Nr\.?)\s+(.+)$/i.exec(c.s);
+      if (m) { frag.push({ x: c.x, s: m[1] }); frag.push({ x: c.x + Math.max(4, m[1].length * 1.8), s: m[2] }); } else frag.push({ x: c.x, s: c.s });
+    }
+    const spalten = [];
+    for (const f of frag.sort((a, b) => a.x - b.x)) {
+      const sp = spalten.find(x => Math.abs(x.x - f.x) < 2.5);
+      if (sp) sp.s += f.s; else spalten.push({ x: f.x, s: f.s });
+    }
+    const art = s => /^(Pos|Nr)/i.test(s) ? 'pos' : /Beschreib|Leistung|Bezeichn|Artikel|Text/i.test(s) ? 'text' : /Menge|Anz/i.test(s) ? 'menge'
+      : /Einh/i.test(s) ? 'einheit' : /Einzel|E-?Preis|^Preis|Satz/i.test(s) ? 'preis' : /Gesamt|Betrag|Summe/i.test(s) ? 'betrag' : null;
+    for (const sp of spalten) sp.art = art(sp.s);
+    const hat = a => spalten.some(x => x.art === a);
+    if (!hat('text') || !hat('betrag')) return null;
+    const grenzeX = spalten.map(x => x.x);
+    const spalteVon = x => { let i = 0; for (let j = 0; j < grenzeX.length; j++) if (x >= grenzeX[j] - 3) i = j; return spalten[i]; };
+    const kopfEnde = Math.max(...kopfZeilen.map(z => z.oben));
+    const ENDE = /Gesamtbetrag|Nettobetrag|Zwischensumme|Rechnungsbetrag|Endbetrag|Zu zahlen|^Summe|\bSumme\b(?!n)/i;
+    // Summenzeile (deren Betrag in einer Tabellenzelle leicht versetzt stehen kann) ist das Ende der Tabelle
+    const endeZ = alle.slice(kopfI + 1).find(z => ENDE.test(z.text) && !/Übertrag/i.test(z.text));
+    const zeilen = [];
+    for (let i = kopfI + 1; i < alle.length; i++) {
+      const z = alle[i];
+      if (z.seite === k0.seite && z.oben <= kopfEnde) continue;
+      if (endeZ && z.seite === endeZ.seite && z.oben >= endeZ.oben - 3.5) break;
+      const t = z.text.replace(/\s{2,}/g, ' ').trim();
+      if (ENDE.test(t)) {
+        if (/Übertrag/i.test(t)) continue;
+        break;
+      }
+      if (/\bPos\.?\b/i.test(t) && /Beschreibung|Leistung|Bezeichnung/i.test(t)) continue;   // Kopf auf Folgeseite
+      if (/^Seite \d+ von \d+/.test(t) || z.oben > 271 || /IBAN|BIC|Steuernr|Inhaber:/.test(t)) continue;
+      const w = {};
+      for (const c of z.zellen) { const sp = spalteVon(c.x); w[sp.art || 'x'] = ((w[sp.art || 'x'] || '') + ' ' + c.s).trim(); }
+      zeilen.push({ z, w });
+    }
+    const BET = new RegExp('^' + BETRAG + '\\s*(?:€|EUR)?$');
+    const anker = zeilen.filter(x => x.w.betrag && BET.test(x.w.betrag.replace(/\s*(€|EUR)\s*$/, '').trim() ));
+    if (!anker.length) return null;
+    const pos = anker.map(a => ({ a, teile: [] }));
+    const yWert = x => x.z.seite * 1000 + x.z.oben;
+    for (const x of zeilen) {
+      const text = [x.w.pos && !/^\d{1,3}$/.test(x.w.pos) ? x.w.pos : '', x.w.text || ''].join(' ').trim();
+      if (!text) continue;
+      let best = null, d = 1e9;
+      for (const p of pos) { const dd = Math.abs(yWert(p.a) - yWert(x)); if (dd < d) { d = dd; best = p; } }
+      if (best && d <= 12) best.teile.push({ y: yWert(x), text });
+    }
+    return pos.map(p => {
+      const w = p.a.w;
+      const bet = betrag(w.betrag);
+      const preis = w.preis ? betrag(w.preis) : null;
+      // Menge und Einheit können in einer Spalte stehen („2 Einsatz“)
+      let einh = (w.einheit || '').trim();
+      const me = /^(-?[\d.,]+)\s*(.*)$/.exec((w.menge || '').trim());
+      if (me && !einh && me[2]) einh = me[2].trim();
+      let mg = me ? menge(me[1]) : null;
+      if ((mg === null || isNaN(mg)) && preis) mg = Math.round(bet / preis * 1000) / 1000;
+      const text = p.teile.sort((a, b) => a.y - b.y).map(t => t.text).join(' ').replace(/\s+/g, ' ').trim();
+      return { text, menge: mg === null || isNaN(mg) ? 1 : mg, einheit: einh || 'Psch.', preis: preis === null ? bet : preis, betrag: bet };
+    });
+  }
+
+  // Seitenbilder aus einer PDF ohne Text (eingescannte Dokumente): je Seite das größte Bild.
+  // Unterstützt JPEG (DCTDecode) und unkomprimierte/Flate-Bilder mit 8 Bit Grau/RGB.
+  function bilder(bytes) {
+    const u8 = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes);
+    const obj = objekteLesen(u8);
+    let kat = null;
+    for (const [, e] of obj) if (e.v && e.v.Type === '/Catalog') kat = e.v;
+    const seiten = [];
+    const besuche = (knoten, erbe, tiefe) => {
+      const k = aufl(obj, knoten);
+      if (!k || tiefe > 30) return;
+      const e = { Resources: k.Resources || erbe.Resources };
+      if (k.Type === '/Page' || (!k.Kids && k.Contents)) seiten.push(Object.assign({}, k, e));
+      else for (const kid of (aufl(obj, k.Kids) || [])) besuche(kid, e, tiefe + 1);
+    };
+    if (kat) besuche(kat.Pages, {}, 0);
+    const out = [];
+    for (const sd of seiten) {
+      const res = aufl(obj, sd.Resources) || {};
+      const xo = aufl(obj, res.XObject) || {};
+      let best = null;
+      for (const k of Object.keys(xo)) {
+        const ref = xo[k];
+        const e = ref && ref.ref !== undefined ? obj.get(ref.ref) : null;
+        if (!e || !e.roh || !e.v || e.v.Subtype !== '/Image') continue;
+        const w = Number(aufl(obj, e.v.Width)), h = Number(aufl(obj, e.v.Height));
+        if (!best || w * h > best.breite * best.hoehe) best = { breite: w, hoehe: h, e };
+      }
+      if (!best) { out.push(null); continue; }
+      const d = best.e.v;
+      let f = aufl(obj, d.Filter); if (!Array.isArray(f)) f = f ? [f] : [];
+      const cs = aufl(obj, d.ColorSpace);
+      const bpc = Number(aufl(obj, d.BitsPerComponent) || 8);
+      if (f.length === 1 && (f[0] === '/DCTDecode' || f[0] === '/DCT')) { out.push({ breite: best.breite, hoehe: best.hoehe, jpeg: best.e.roh }); continue; }
+      if (bpc === 8 && (cs === '/DeviceRGB' || cs === '/DeviceGray') && f.every(x => x === '/FlateDecode' || x === '/Fl')) {
+        let px = best.e.roh; try { for (let i = 0; i < f.length; i++) px = inflate(px); } catch (x) { out.push(null); continue; }
+        out.push({ breite: best.breite, hoehe: best.hoehe, kanaele: cs === '/DeviceRGB' ? 3 : 1, pixel: px }); continue;
+      }
+      out.push(null);
+    }
+    return out;
+  }
+
+  const api = { inflate, lesen, zeilen, analysieren, isoDatum, betrag, bilder };
   if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.PDFText = api;
 })(typeof self !== 'undefined' ? self : this);

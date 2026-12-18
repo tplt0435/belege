@@ -9,10 +9,15 @@
 }
 * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
 html, body { margin: 0; background: var(--bg); color: var(--text); font: 16px/1.4 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Arial, sans-serif; }
+/* Fläche außerhalb des App-Rahmens (z. B. ein von iOS freigelassener Streifen unter der Navigationsleiste)
+   in der Farbe der Navigationsleiste statt grau – der Inhalt selbst behält den grauen Hintergrund. */
+html { background: #fff; }
 /* App-Rahmen für alle Seiten: Das Dokument selbst scrollt nie. Der Rahmen ist am Bildschirm fixiert –
    Kopf oben, nur #inhalt scrollt, Navigation immer unten (inkl. Safe Area). */
 html { height: 100%; overflow: hidden; }
 body { position: fixed; inset: 0; display: flex; flex-direction: column; overflow: hidden; overscroll-behavior: none; }
+/* Korrektur, falls iOS eine zu geringe Fensterhöhe meldet (siehe rahmen.js): Rahmen exakt auf Bildschirmhöhe */
+html.hoehe-fix body { bottom: auto; height: var(--app-h); }
 a { color: var(--gruen2); text-decoration: none; }
 
 #kopf { flex: none; position: relative; z-index: 10; display: grid; grid-template-columns: 90px 1fr 90px; align-items: center;
@@ -101,7 +106,14 @@ input, select, textarea { width: 100%; font: inherit; font-size: 17px; color: va
 select { background-image: linear-gradient(45deg, transparent 50%, #5F6B66 50%), linear-gradient(135deg, #5F6B66 50%, transparent 50%);
   background-position: calc(100% - 18px) 50%, calc(100% - 12px) 50%; background-size: 6px 6px; background-repeat: no-repeat; padding-right: 32px; }
 input:focus, select:focus, textarea:focus { outline: 0; border-color: var(--gruen2); background: #fff; box-shadow: 0 0 0 3px rgba(47,107,79,.15); }
-input[type=date] { min-height: 46px; }
+/* Einheitliche Höhe aller einzeiligen Eingabefelder (Text, Zahl, Datum, Auswahl) */
+input:not([type=checkbox]):not([type=radio]):not([type=file]), select { height: 48px; }
+/* Datumsfelder: Safari stellt den Wert in einem eigenen inneren Element dar, das Schriftgröße, -stärke und
+   Ausrichtung nicht zuverlässig vom Feld übernimmt (auf dem iPhone wirkte das Datum kleiner). Ausdrücklich angleichen. */
+input[type=date] { display: block; text-align: left; font-size: 17px; font-weight: inherit; line-height: 24px; }
+input[type=date]::-webkit-date-and-time-value { text-align: left; margin: 0; font: inherit; font-size: 17px; line-height: 24px; color: var(--text); }
+input[type=date]::-webkit-datetime-edit { padding: 0; font: inherit; font-size: 17px; }
+.feld-hinweis { display: block; font-size: 12.5px; color: var(--grau); margin-top: 4px; font-weight: 400; }
 textarea { resize: vertical; }
 .zwei { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
 .drei { display: grid; grid-template-columns: 1fr 1.1fr 1.2fr; gap: 8px; }
@@ -133,9 +145,35 @@ textarea { resize: vertical; }
 .toast.ok { background: var(--ok); } .toast.rot { background: var(--rot); } .toast.weg { opacity: 0; }
 @media (min-width: 700px) { .kacheln { grid-template-columns: repeat(4, 1fr); } }
 .zwei > *, .drei > * { min-width: 0; }
+/* Felder nebeneinander immer auf gleicher Höhe, auch wenn eine Beschriftung umbricht */
+.zwei, .drei { align-items: end; }
 input[type=date] { min-width: 0; display: block; }
 
 /* Import: nicht sicher erkannte Felder */
 label.pruefen input, label.pruefen select, label.pruefen textarea { border-color: #E3B266; background: #FFF8EC; }
 .ku-arten { margin: 8px 0 4px; padding-top: 6px; border-top: 1px solid var(--linie); color: var(--grau); }
 .ku-arten .zeile { margin: 2px 0; }
+
+/* Live-Speicherstatus (unter dem Kopf, ohne Layoutsprung) */
+#sstatus { position: absolute; left: 50%; bottom: -13px; transform: translateX(-50%); max-width: calc(100% - 24px); white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  font-size: 12px; font-weight: 600; line-height: 1; padding: 6px 11px; border-radius: 99px; background: #fff; color: var(--grau); box-shadow: 0 1px 4px rgba(0,0,0,.14); pointer-events: none; z-index: 11; }
+#sstatus.ok { color: var(--ok); } #sstatus.laeuft { color: var(--blau); } #sstatus.warn { color: var(--warn); background: var(--warnbg); }
+#sstatus.rot { color: #fff; background: var(--rot); }
+#inhalt { scroll-padding-top: 20px; }
+.sich-liste .listzeile { align-items: flex-start; }
+.speicherbalken { height: 8px; background: #EEF1EF; border-radius: 9px; overflow: hidden; margin: 6px 0; } .speicherbalken i { display: block; height: 100%; background: var(--gruen2); }
+
+/* Scan */
+.scan-seiten { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin: 0 0 12px; }
+.scan-seite { background: #fff; border-radius: 12px; overflow: hidden; box-shadow: 0 1px 2px rgba(0,0,0,.08); }
+.scan-seite img { display: block; width: 100%; height: 180px; object-fit: contain; background: #eef0f3; }
+.scan-seite-leiste { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; padding: 8px; }
+.scan-seite-leiste b { width: 100%; font-size: 14px; }
+.scan-zuschnitt { background: #1b1d21; border-radius: 12px; padding: 8px; margin: 0 0 12px; text-align: center; }
+.scan-zuschnitt canvas { max-width: 100%; max-height: 62vh; touch-action: none; display: inline-block; }
+.feld-hinweis:empty { display: none; } .preis-hinweis { text-align: right; margin-top: -4px; }
+/* Startbildschirm beim App-Start (wird von app.js nach dem Laden entfernt) */
+#start{position:fixed;inset:0;z-index:9999;background:#fff;display:flex;align-items:center;justify-content:center;transition:opacity .25s ease}
+#start img{width:min(72vw,360px);height:auto;display:block}
+#start.aus{opacity:0}
+@media (prefers-reduced-motion:reduce){#start{transition:none}}

@@ -33,18 +33,32 @@
     if (S.einst) {
       S.einst = Object.assign(klon(STANDARD), S.einst, { firma: Object.assign(klon(STANDARD.firma), S.einst.firma), texte: Object.assign(klon(STANDARD.texte), S.einst.texte) });
       // frühere Felder „Gesamtumsatz 2025“ / „Umsatz 2026 außerhalb der App“ in die neue Jahresliste übernehmen (nur Anzeige, Speichern erst über Einstellungen)
-      if (!roh.zusatzUmsatz) {
-        const z = {};
-        if (L.num(roh.umsatzVorjahr2025)) z[2025] = L.num(roh.umsatzVorjahr2025);
-        if (L.num(roh.altumsatz2026)) z[2026] = L.num(roh.altumsatz2026);
-        S.einst.zusatzUmsatz = z;
-      }
+      // (auch wenn die Jahresliste schon existiert, aber für das Jahr noch kein Wert eingetragen wurde)
+      const z = Object.assign({}, roh.zusatzUmsatz || {});
+      if (L.num(roh.umsatzVorjahr2025) && z[2025] === undefined) z[2025] = L.num(roh.umsatzVorjahr2025);
+      if (L.num(roh.altumsatz2026) && z[2026] === undefined) z[2026] = L.num(roh.altumsatz2026);
+      S.einst.zusatzUmsatz = z;
     }
     S.logo = await DB.meta('logo') || null;
     S.logoBytes = S.logo ? Uint8Array.from(atob(S.logo.base64), c => c.charCodeAt(0)) : null;
     for (const s of DB.STORES) S[s] = await DB.alle(s);
     S.meta.letztesBackup = await DB.meta('letztesBackup') || null;
     S.meta.aenderungen = await DB.meta('aenderungen') || 0;
+    S.meta.revision = await DB.meta('revision') || 0;
+    // Nummernregister (alle jemals vergebenen Nummern) – beim ersten Start aus den vorhandenen Belegen aufbauen
+    let reg = await DB.meta('nummern');
+    if (!reg) {
+      reg = { RE: S.rechnungen.filter(x => x.nr).map(x => x.nr), ANG: S.angebote.filter(x => x.nr).map(x => x.nr) };
+      await DB.setMeta('nummern', reg);
+    }
+    S.meta.nummern = reg;
+  }
+  // Belegte Nummern = vorhandene Belege + Register (auch nach Wiederherstellung älterer Stände nie doppelt)
+  function belegteNummern(typ) {
+    const l = (typ === 'RE' ? S.rechnungen : S.angebote).filter(x => x.nr).map(x => x.nr);
+    const reg = (S.meta.nummern && S.meta.nummern[typ]) || [];
+    const k = new Set(l.map(L.nrSchluessel));
+    return l.concat(reg.filter(x => !k.has(L.nrSchluessel(x))));
   }
   const kundeVon = id => S.kunden.find(k => k.id === id);
   const leistungVon = id => S.leistungen.find(l => l.id === id);
@@ -132,6 +146,63 @@
     setTimeout(() => t.classList.add('weg'), 2600);
     setTimeout(() => t.remove(), 3200);
   }
+  // ------------------------------------------------------------------ Live-Speicherung
+  // Jede Eingabe wird kurz nach dem Tippen sofort dauerhaft gespeichert (IndexedDB). Beim Verlassen der Seite,
+  // beim Wechsel in eine andere App und beim Schließen wird ausstehendes sofort gespeichert.
+  // Statusanzeige: „Gespeichert“ erst nach erfolgreich abgeschlossenem Speichervorgang.
+  let aktiverSpeicher = null;
+  function speicherStatus(text, art) {
+    let el = document.getElementById('sstatus');
+    if (!el) { el = document.createElement('div'); el.id = 'sstatus'; $('#kopf').appendChild(el); }
+    el.className = art || '';
+    el.textContent = text;
+  }
+  function autoSpeicher(opt) {
+    // opt.pruefen(): null = speicherbar, sonst Text (warum noch nicht gespeichert wird)
+    // opt.speichern(): async, speichert dauerhaft · opt.leer: Text, solange noch nichts geändert wurde
+    let offen = false, timer = 0, laeuft = null, fehler = false;
+    const A = {
+      get offen() { return offen; },
+      get fehler() { return fehler; },
+      aendern() {
+        offen = true;
+        clearTimeout(timer);
+        const grund = opt.pruefen ? opt.pruefen() : null;
+        if (grund) { speicherStatus(grund, 'warn'); return; }
+        speicherStatus('Änderung wird gespeichert …', 'laeuft');
+        timer = setTimeout(() => A.jetzt(), opt.verzoegerung || 600);
+      },
+      async jetzt() {
+        clearTimeout(timer);
+        if (laeuft) await laeuft.catch(() => {});
+        if (!offen) return true;
+        const grund = opt.pruefen ? opt.pruefen() : null;
+        if (grund) { speicherStatus(grund, 'warn'); return false; }
+        offen = false;
+        speicherStatus('Speichert …', 'laeuft');
+        laeuft = (async () => opt.speichern())();
+        try {
+          await laeuft;
+          fehler = false;
+          speicherStatus('✓ Gespeichert ' + new Date().toTimeString().slice(0, 5), 'ok');
+          return true;
+        } catch (e) {
+          offen = true; fehler = true;
+          speicherStatus('Speichern fehlgeschlagen – Änderung NICHT gespeichert', 'rot');
+          toast('Speichern fehlgeschlagen: ' + (e && e.message ? e.message : 'unbekannter Fehler'), 'rot');
+          return false;
+        } finally { laeuft = null; }
+      }
+    };
+    aktiverSpeicher = A;
+    speicherStatus(opt.leer || 'Änderungen werden automatisch gespeichert', '');
+    seite.verlassen = async () => { await A.jetzt(); if (aktiverSpeicher === A) aktiverSpeicher = null; };
+    return A;
+  }
+  // Wechsel in eine andere App / Schließen: ausstehende Änderung sofort speichern
+  document.addEventListener('visibilitychange', () => { if (document.hidden && aktiverSpeicher) aktiverSpeicher.jetzt(); });
+  window.addEventListener('pagehide', () => { if (aktiverSpeicher) aktiverSpeicher.jetzt(); });
+
   function dialog(titel, html, knoepfe) {
     return new Promise(res => {
       const d = document.createElement('div');
@@ -173,6 +244,7 @@
   function seite(titel, inhalt, opt) {
     opt = opt || {};
     const logo = opt.logo && S.logo && S.logo.base64 ? `<span class="kopf-logo"><img src="data:${S.logo.mime || 'image/jpeg'};base64,${S.logo.base64}" alt="Firmenlogo"></span>` : '';
+    aktiverSpeicher = null;
     $('#kopf').innerHTML = `${opt.zurueck ? `<a class="zurueck" href="${opt.zurueck}">‹ Zurück</a>` : '<span></span>'}<h1>${esc(titel)}</h1>${opt.rechts || logo || '<span></span>'}`;
     $('#inhalt').innerHTML = inhalt;
     $('#inhalt').scrollTop = 0;
@@ -357,7 +429,7 @@
     });
     seite('Rechnungen', `${filterLeiste([['alle', 'Alle'], ['offen', 'Offen'], ['bezahlt', 'Bezahlt'], ['entwurf', 'Entwürfe']], f, '#/rechnungen')}
       <div class="karte liste">${liste.length ? liste.map(reZeile).join('') : '<p class="leer">Keine Rechnungen.</p>'}</div>
-      <a class="btn hell voll" href="#/import">Bestehende Rechnung importieren</a>`,
+      <div class="schnell"><a class="btn gross hell" href="#/scan">Rechnung scannen</a><a class="btn gross hell" href="#/import">PDF importieren</a></div>`,
     { tab: 're', rechts: '<a class="kopf-btn" href="#/rechnung/neu">+ Neu</a>' });
   }
   function angebotsListe(f) {
@@ -384,6 +456,14 @@
     const E = klon(beleg);
     const re = typ === 'RE';
     const store = re ? 'rechnungen' : 'angebote';
+    let vorherKunde = E.kundeId;
+    // Hinweis am Einzelpreis: Kundenpreis aus der Kundenverwaltung
+    function preisHinweis(p) {
+      const kat = leistungVon(p.leistungId);
+      const kp = kat ? L.kundenPreis(kundeVon(E.kundeId), kat) : null;
+      if (!kp || kp.quelle !== 'kunde' || p.preis === '' || p.preis === null) return '';
+      return Number(p.preis) === kp.preis ? 'Kundenpreis' + (kat.preis !== '' && kat.preis !== null && kat.preis !== undefined ? ' (Standard ' + L.eur(kat.preis) + ')' : '') : 'Kundenpreis wäre ' + L.eur(kp.preis);
+    }
     const kOpts = () => '<option value="">– Kunde wählen –</option>' + S.kunden.filter(k => k.aktiv !== false || k.id === E.kundeId)
       .sort((a, b) => a.name.localeCompare(b.name, 'de')).map(k => `<option value="${k.id}" ${k.id === E.kundeId ? 'selected' : ''}>${esc(k.name)}${k.zusatz ? ' · ' + esc(k.zusatz) : ''}</option>`).join('');
     function objOpts() {
@@ -408,7 +488,8 @@
     const kopf = re ? `
       <label>Rechnungsdatum<input type="date" data-f="datum" value="${esc(E.datum)}"></label>
       <div class="feld"><span class="lbl">Leistungszeitraum</span>
-        <div class="zwei"><label>von<input type="date" data-f="von" value="${esc(E.von)}"></label><label>bis (leer = Monatsende)<input type="date" data-f="bis" value="${esc(E.bis)}"></label></div>
+        <div class="zwei"><label>von<input type="date" data-f="von" value="${esc(E.von)}"></label><label>bis<input type="date" data-f="bis" value="${esc(E.bis)}"></label></div>
+        <span class="feld-hinweis">„bis“ leer lassen = bis Monatsende</span>
         <div class="mini-btns"><button type="button" class="btn mini" data-zr="vormonat">Vormonat</button><button type="button" class="btn mini" data-zr="monat">Dieser Monat</button><button type="button" class="btn mini" data-zr="keiner">Kein Zeitraum</button></div></div>
       <label>Zahlungsziel in Tagen<input type="number" inputmode="numeric" min="0" max="365" data-f="zielEingabe" value="${esc(E.zielEingabe)}" placeholder="Standard"></label>
       <label>Bezug: Angebot (optional)<select data-f="angebotNr">${angOpts()}</select></label>
@@ -462,6 +543,7 @@
       $$('.pos').forEach((el, i) => {
         const p = E.positionen[i];
         $('.betrag', el).textContent = L.eur(L.posBetrag(p));
+        const ph = $('.preis-hinweis', el); if (ph) ph.textContent = preisHinweis(p);
         const pr = $('.vorschautext', el);
         if (pr) pr.textContent = /\[Monat(sname)?\]/.test(p.text || '') ? '→ ' + (re ? L.platzhalterRechnung(p.text, v.von || v.datum) : L.platzhalterAngebot(p.text)) : '';
       });
@@ -478,6 +560,7 @@
         <div class="drei"><label>Menge<input data-p="menge" inputmode="decimal" value="${esc(p.menge === '' ? '' : L.menge(p.menge))}"></label>
           <label>Einheit<select data-p="einheit"><option value="">–</option>${eh.map(e => `<option ${e === p.einheit ? 'selected' : ''}>${esc(e)}</option>`).join('')}</select></label>
           <label>Einzelpreis €<input data-p="preis" inputmode="decimal" value="${esc(p.preis === '' || p.preis === null ? '' : L.zahl(p.preis, 2))}"></label></div>
+        <div class="feld-hinweis preis-hinweis">${esc(preisHinweis(p))}</div>
         ${re ? '' : `<label>Intervall<select data-p="intervall"><option value="">–</option>${L.INTERVALLE.map(x => `<option ${x[0] === p.intervall ? 'selected' : ''}>${x[0]}</option>`).join('')}</select></label>`}
         <div class="zeile"><span>Betrag</span><b class="betrag"></b></div></div>`;
     }
@@ -491,10 +574,23 @@
     $('#inhalt').addEventListener('change', onEingabe);
     function onEingabe(e) {
       const t = e.target;
+      if (!t.dataset.f && !t.dataset.p) return;
       geaendert = true;
+      setTimeout(() => auto.aendern(), 0);   // nach Übernahme des Werts in E prüfen/speichern
       if (t.dataset.f) {
         E[t.dataset.f] = t.type === 'checkbox' ? t.checked : t.value;
         if (t.dataset.f === 'kundeId' && e.type === 'change') {
+          // Preise aus dem Katalog an den neuen Kunden anpassen – nur, wo der Preis noch dem bisherigen Vorschlag entspricht (manuelle Preise bleiben)
+          const vorher = kundeVon(vorherKunde), jetzt = kundeVon(E.kundeId);
+          let n = 0;
+          for (const p of E.positionen) {
+            const l = leistungVon(p.leistungId);
+            if (!l) continue;
+            const alt = L.kundenPreis(vorher, l), neu = L.kundenPreis(jetzt, l);
+            if (p.preis !== '' && Number(p.preis) === Number(alt.preis) && neu.preis !== '' && Number(neu.preis) !== Number(p.preis)) { p.preis = neu.preis; n++; }
+          }
+          vorherKunde = E.kundeId;
+          if (n) { posRender(); toast(n === 1 ? 'Preis an den Kunden angepasst' : n + ' Preise an den Kunden angepasst'); }
           E.objekt = standardObjekt();
           $('#objSel').innerHTML = objOpts();
           if (re) $('[data-f=angebotNr]').innerHTML = angOpts();
@@ -512,7 +608,8 @@
       if (k === 'leistungId' && e.type === 'change') {
         const l = leistungVon(p.leistungId);
         if (l) {
-          Object.assign(p, { text: l.beschreibung || l.bezeichnung, menge: p.menge === '' ? 1 : p.menge, einheit: l.einheit || '', preis: l.preis === null || l.preis === undefined ? '' : l.preis });
+          const kp = L.kundenPreis(kundeVon(E.kundeId), l);
+          Object.assign(p, { text: l.beschreibung || l.bezeichnung, menge: p.menge === '' ? 1 : p.menge, einheit: l.einheit || '', preis: kp.preis });
           if (!re) p.intervall = l.intervall || '';
           const i = Number(posEl.dataset.i);
           posEl.outerHTML = posHtml(p, i);
@@ -531,7 +628,7 @@
         E.positionen.splice(i, 1);
         if (!E.positionen.length) E.positionen.push(leerePos());
       }
-      geaendert = true;
+      geaendert = true; auto.aendern();
       posRender();
     });
     $('#posNeu').onclick = () => { E.positionen.push(leerePos()); posRender(); const l = $$('.pos').pop(); l.scrollIntoView({ behavior: 'smooth', block: 'center' }); };
@@ -543,17 +640,31 @@
         E.von = L.iso(d); E.bis = L.monatsende(E.von);
       }
       $('[data-f=von]').value = E.von; $('[data-f=bis]').value = E.bis;
-      geaendert = true; summen();
+      geaendert = true; auto.aendern(); summen();
     });
-    async function speichern(still) {
-      E.positionen = E.positionen.filter((p, i) => i === 0 || String(p.text || '').trim() || L.num(p.menge) || p.leistungId);
+    let abgeschlossen = false;   // nach dem Festschreiben/Löschen wird der Entwurf nicht mehr gespeichert
+    async function speichern() {
+      if (abgeschlossen) return;
+      const db = await DB.hole(store, E.id);
+      if (db && db.nr) { abgeschlossen = true; return; }   // inzwischen festgeschrieben → Entwurf nie darüber speichern
+      // Leere Zusatzzeilen nicht speichern – E selbst bleibt unverändert (Eingabe läuft evtl. weiter)
       E.geaendert = new Date().toISOString();
-      await DB.speichere(store, E);
+      const rec = Object.assign({}, E, { positionen: E.positionen.filter((p, i) => i === 0 || String(p.text || '').trim() || L.num(p.menge) || p.leistungId) });
+      await DB.speichere(store, klon(rec));
       await laden();
       geaendert = false;
-      if (!still) toast('Entwurf gespeichert');
     }
-    $('#speichern').onclick = async () => { await speichern(); gehe('#/' + (re ? 'rechnung/' : 'angebot/') + E.id); };
+    const auto = autoSpeicher({
+      speichern,
+      pruefen: () => (E.kundeId || aktivePos(E).length) ? null : 'Wird gespeichert, sobald ein Kunde oder eine Position eingetragen ist',
+      leer: istNeu ? 'Wird automatisch gespeichert' : 'Entwurf gespeichert · Änderungen werden automatisch gespeichert'
+    });
+    $('#speichern').onclick = async () => {
+      if (!auto.offen && !istNeu) { gehe('#/' + (re ? 'rechnung/' : 'angebot/') + E.id); return; }
+      if (!(E.kundeId || aktivePos(E).length)) { toast('Noch nichts eingetragen – nichts zu speichern'); gehe(re ? '#/rechnungen' : '#/angebote'); return; }
+      auto.aendern();
+      if (await auto.jetzt()) gehe('#/' + (re ? 'rechnung/' : 'angebot/') + E.id);
+    };
     $('#vorschau').onclick = () => {
       const v = re ? rechnungVoll(E) : angebotVoll(E);
       pdfOeffnen(typ, v);
@@ -566,20 +677,20 @@
         return;
       }
       $('#fehler').innerHTML = '';
-      await speichern(true);
+      auto.aendern();
+      if (!await auto.jetzt()) return;
       const ok = await festschreiben(typ, E.id);
+      if (ok) abgeschlossen = true;
       if (ok) gehe('#/' + (re ? 'rechnung/' : 'angebot/') + E.id);
     };
     const del = $('#loeschen');
     if (del) del.onclick = async () => {
       if (!await bestaetigen('Entwurf löschen?', 'Der Entwurf wird endgültig gelöscht.', 'Löschen', true)) return;
-      geaendert = false;
+      geaendert = false; abgeschlossen = true; aktiverSpeicher = null; seite.verlassen = null;
       await DB.loesche(store, E.id); await laden();
       toast('Entwurf gelöscht');
       gehe(re ? '#/rechnungen' : '#/angebote');
     };
-    window.onbeforeunload = () => geaendert ? true : undefined;
-    seite.verlassen = async () => { if (geaendert && (E.kundeId || aktivePos(E).length)) await speichern(true); };
   }
 
   // Nummer vergeben und Beleg unveränderlich speichern
@@ -588,14 +699,15 @@
     const store = re ? 'rechnungen' : 'angebote';
     const b = klon((re ? S.rechnungen : S.angebote).find(x => x.id === id));
     const v = re ? rechnungVoll(b) : angebotVoll(b);
-    const vorhandene = (re ? S.rechnungen : S.angebote).filter(x => x.nr).map(x => x.nr);
+    const vorhandene = belegteNummern(typ);
     const nr = L.naechsteNummer(typ, v.datum, S.einst, vorhandene);
     if (vorhandene.some(x => L.nrSchluessel(x) === L.nrSchluessel(nr))) { toast('Nummer ' + nr + ' ist bereits vergeben', 'rot'); return false; }
     const summe = re ? L.eur(reSumme(b).gesamt) : angBetragText(angSumme(b));
     const ok = await bestaetigen(re ? 'Rechnung festschreiben?' : 'Angebot festschreiben?',
       `Nummer <b>${esc(nr)}</b> · ${esc(v.kunde.name)} · ${esc(summe)}<br><br>Danach ist der Beleg unveränderlich${re ? ' (Korrektur nur per Storno)' : ''}.`, 'Festschreiben');
     if (!ok) return false;
-    const aktuell = (await DB.alle(store)).filter(x => x.nr && x.id !== b.id).map(x => x.nr);   // Kontrolle direkt vor dem Speichern
+    const aktuell = (await DB.alle(store)).filter(x => x.nr && x.id !== b.id).map(x => x.nr)   // Kontrolle direkt vor dem Speichern
+      .concat(((await DB.meta('nummern')) || {})[typ] || []);
     if (aktuell.some(x => L.nrSchluessel(x) === L.nrSchluessel(nr))) { toast('Nummer ' + nr + ' ist bereits vergeben – bitte erneut festschreiben', 'rot'); await laden(); return false; }
     const fest = Object.assign(v, { nr, festgeschrieben: new Date().toISOString(), geaendert: new Date().toISOString() });
     fest.positionen = aktivePos(fest).map(p => re ? Object.assign({}, p, { vorlage: p.text, text: L.platzhalterRechnung(p.text, fest.von || fest.datum) })
@@ -626,6 +738,13 @@
     a.href = URL.createObjectURL(datei); a.download = datei.name;
     document.body.appendChild(a); a.click(); a.remove();
     setTimeout(() => URL.revokeObjectURL(a.href), 60000);
+    return true;
+  }
+  async function teilenMehrere(dateien, titel) {
+    if (navigator.canShare && navigator.canShare({ files: dateien })) {
+      try { await navigator.share({ files: dateien, title: titel }); return true; } catch (e) { if (e.name === 'AbortError') return false; }
+    }
+    for (const d of dateien) await teilen(d, titel);
     return true;
   }
   function pdfOeffnen(typ, v) {
@@ -688,14 +807,15 @@
     if (kp) kp.onclick = async () => { const id = await folgeEntwurf(r); gehe('#/rechnung/' + id); };
     const st = $('#storno');
     if (st) st.onclick = async () => {
-      const nr = L.naechsteNummer('RE', L.heute(), S.einst, S.rechnungen.filter(x => x.nr).map(x => x.nr));
+      const nr = L.naechsteNummer('RE', L.heute(), S.einst, belegteNummern('RE'));
       if (!await bestaetigen('Rechnung stornieren?', `Es wird die Stornorechnung <b>${esc(nr)}</b> mit negativen Beträgen erstellt. Dieser Vorgang ist endgültig.`, 'Stornieren', true)) return;
       const s = klon(r);
       Object.assign(s, { id: uid(), nr, art: 'storno', datum: L.heute(), faellig: L.heute(), stornoVon: r.nr, stornoVonDatum: r.datum, zahlungen: [], monatlich: false,
         hinweis: '', festgeschrieben: new Date().toISOString(), geaendert: new Date().toISOString(),
         positionen: r.positionen.map(p => Object.assign({}, p, { preis: -L.num(p.preis) })) });
       const o = klon(r); o.storniertDurch = nr; o.geaendert = new Date().toISOString();
-      await DB.speichere('rechnungen', s); await DB.speichere('rechnungen', o);
+      if ((((await DB.meta('nummern')) || {}).RE || []).concat((await DB.alle('rechnungen')).map(x => x.nr)).some(x => x && L.nrSchluessel(x) === L.nrSchluessel(nr))) { toast('Nummer ' + nr + ' ist bereits vergeben', 'rot'); await laden(); return; }
+      await DB.speichereMehrere('rechnungen', [s, o]);   // Stornorechnung und Original in EINEM Vorgang
       const j = L.jahr(s.datum);
       if (j >= Number(S.einst.reKreis.jahr)) { S.einst.reKreis = { jahr: j, letzte: L.lfdAusNummer(nr, S.einst.rePrefix, j) }; await DB.setMeta('einstellungen', S.einst); }
       await laden(); toast('Stornorechnung ' + nr + ' erstellt', 'ok');
@@ -711,7 +831,7 @@
       Object.assign(e, { nr: null, kundeId: k ? k.id : e.kundeId, festgeschrieben: null, geaendert: new Date().toISOString(),
         positionen: r.positionen.map(p => Object.assign({}, p, { text: p.vorlage || p.text })) });
       for (const x of ['kunde', 'firma', 'texte', 'ku', 'ustSatz', 'faellig', 'ziel', 'ref', 'zeitraum']) delete e[x];
-      await DB.speichere('rechnungen', e);
+      await DB.speichere('rechnungen', e, { nrFrei: r.nr });   // Nummer wird im selben Vorgang freigegeben
       const j = L.jahr(r.datum), lfd = L.lfdAusNummer(r.nr, S.einst.rePrefix, j);
       if (Number(S.einst.reKreis.jahr) === j && Number(S.einst.reKreis.letzte) === lfd) { S.einst.reKreis.letzte = lfd - 1; await DB.setMeta('einstellungen', S.einst); }
       await laden(); toast('Rechnung ist wieder ein Entwurf');
@@ -773,7 +893,7 @@
   function kundenListe() {
     const liste = S.kunden.slice().sort((a, b) => (a.aktiv === false) - (b.aktiv === false) || a.name.localeCompare(b.name, 'de'));
     seite('Kunden', `<input class="suche" id="suche" type="search" placeholder="Suchen …">
-      <div class="karte liste" id="kl">${liste.map(k => `<a class="listzeile" href="#/kunde/${k.id}" data-s="${esc((k.name + ' ' + k.zusatz + ' ' + k.ort + ' ' + k.nr).toLowerCase())}">
+      <div class="karte liste" id="kl">${liste.map(k => `<a class="listzeile" href="#/kunde/${k.id}" data-s="${esc((k.name + ' ' + k.zusatz + ' ' + k.ort + ' ' + k.nr + ' ' + (k.ansprechpartner || []).map(a => a.name + ' ' + (a.funktion || '')).join(' ')).toLowerCase())}">
         <div><b>${esc(k.name)}${k.aktiv === false ? ' (inaktiv)' : ''}</b><small>${esc(k.nr)}${k.zusatz ? ' · ' + esc(k.zusatz) : ''} · ${esc([k.strasse, k.ort].filter(Boolean).join(', '))}</small></div>
         <span class="grau">${(k.objekte || []).length ? (k.objekte.length + ' Objekt' + (k.objekte.length > 1 ? 'e' : '')) : ''}</span></a>`).join('') || '<p class="leer">Noch keine Kunden.</p>'}</div>`,
     { tab: 'kunden', rechts: '<a class="kopf-btn" href="#/kunde/neu">+ Neu</a>' });
@@ -785,7 +905,9 @@
   }
   function kundeEditor(k, zurueck) {
     const neu = !k;
-    const K = neu ? { id: uid(), nr: naechsteKundenNr(), name: '', zusatz: '', anrede: '', strasse: '', plz: '', ort: '', mail: '', tel: '', art: '', ziel: '', hinweis: '', aktiv: true, objekte: [] } : klon(k);
+    const K = neu ? { id: uid(), nr: naechsteKundenNr(), name: '', zusatz: '', anrede: '', strasse: '', plz: '', ort: '', mail: '', tel: '', art: '', ziel: '', hinweis: '', aktiv: true, objekte: [], ansprechpartner: [], preise: [] } : klon(k);
+    if (!Array.isArray(K.ansprechpartner)) K.ansprechpartner = [];
+    if (!Array.isArray(K.preise)) K.preise = [];
     const belege = neu ? [] : S.rechnungen.filter(r => r.kundeId === K.id || (r.kunde && r.kunde.nr === K.nr)).map(reZeile)
       .concat(S.angebote.filter(a => a.kundeId === K.id || (a.kunde && a.kunde.nr === K.nr)).map(angZeile));
     const f = (key, label, typ, extra) => `<label>${label}<input data-k="${key}" type="${typ || 'text'}" value="${esc(K[key])}" ${extra || ''}></label>`;
@@ -803,9 +925,15 @@
       <div class="k-titel aussen">Objekte / Leistungsorte</div>
       <div id="objekte"></div>
       <button class="btn hell voll" id="objNeu">+ Objekt hinzufügen</button>
+      <div class="k-titel aussen">Ansprechpartner</div>
+      <div id="ansprech"></div>
+      <button class="btn hell voll" id="apNeu">+ Ansprechpartner hinzufügen</button>
+      <div class="k-titel aussen">Kundenpreise</div>
+      <div id="kpreise"></div>
+      <button class="btn hell voll" id="kpNeu">+ Kundenpreis hinzufügen</button>
       ${belege.length ? `<div class="karte liste"><div class="k-titel">Belege</div>${belege.join('')}</div>` : ''}
       ${neu || belege.length ? '' : '<button class="btn rot-text voll" id="kdel">Kunde löschen</button>'}
-      <div class="leiste"><button class="btn primaer voll" id="ksave">Speichern</button></div>`, { zurueck: zurueck || '#/kunden', tab: 'kunden', leiste: true });
+      <div class="leiste"><button class="btn primaer voll" id="ksave">Fertig</button></div>`, { zurueck: zurueck || '#/kunden', tab: 'kunden', leiste: true });
     function objRender() {
       $('#objekte').innerHTML = K.objekte.map((o, i) => `<div class="karte form" data-o="${i}"><div class="pos-kopf"><b>Objekt ${i + 1}</b><button class="btn mini rot-text" data-odel="${i}">Entfernen</button></div>
         <label>Bezeichnung (optional)<input data-ok="bezeichnung" value="${esc(o.bezeichnung)}"></label><label>Straße<input data-ok="strasse" value="${esc(o.strasse)}"></label>
@@ -813,29 +941,103 @@
         <label>Hinweis<input data-ok="hinweis" value="${esc(o.hinweis)}"></label></div>`).join('') || '<p class="klein grau aussen">Kein Objekt hinterlegt – auf Belegen wird dann die Kundenanschrift als Objekt vorgeschlagen.</p>';
     }
     objRender();
+    function apRender() {
+      $('#ansprech').innerHTML = K.ansprechpartner.map((a, i) => `<div class="karte form" data-a="${i}"><div class="pos-kopf"><b class="ap-titel">${esc(a.name) || 'Ansprechpartner ' + (i + 1)}</b><button class="btn mini rot-text" data-adel="${i}">Entfernen</button></div>
+        <div class="zwei"><label>Name<input data-ak="name" value="${esc(a.name)}"></label><label>Funktion<input data-ak="funktion" value="${esc(a.funktion)}" placeholder="z. B. Praxismanagerin"></label></div>
+        <div class="zwei"><label>Telefon<input data-ak="tel" type="tel" value="${esc(a.tel)}"></label><label>E-Mail<input data-ak="mail" type="email" value="${esc(a.mail)}"></label></div>
+        <label>Notizen<textarea data-ak="notiz" rows="2">${esc(a.notiz)}</textarea></label>
+        <div class="ap-aktionen">${apAktionen(a)}</div></div>`).join('')
+        || '<p class="klein grau aussen">Noch kein Ansprechpartner hinterlegt.</p>';
+    }
+    // Anrufen / E-Mail öffnen nur die Telefon- bzw. Mail-App des Geräts – es wird nichts automatisch gesendet
+    function apAktionen(a) {
+      return a.tel || a.mail ? `<div class="schnell">${a.tel ? `<a class="btn hell" href="tel:${esc(String(a.tel).replace(/[^\d+]/g, ''))}">Anrufen</a>` : ''}${a.mail ? `<a class="btn hell" href="mailto:${esc(a.mail)}">E-Mail schreiben</a>` : ''}</div>` : '';
+    }
+    // nur Titel und Knöpfe aktualisieren – Eingabefelder nicht neu aufbauen (Fokus bleibt erhalten)
+    function apKopf(i) {
+      const el = $(`#ansprech [data-a="${i}"]`), a = K.ansprechpartner[i];
+      if (!el || !a) return;
+      $('.ap-titel', el).textContent = a.name || 'Ansprechpartner ' + (i + 1);
+      $('.ap-aktionen', el).innerHTML = apAktionen(a);
+    }
+    const lSort = () => S.leistungen.slice().sort((a, b) => a.bezeichnung.localeCompare(b.bezeichnung, 'de'));
+    function kpRender() {
+      $('#kpreise').innerHTML = K.preise.map((x, i) => {
+        const l = leistungVon(x.leistungId);
+        const opts = '<option value="">– Leistung wählen –</option>' + lSort().map(l2 => `<option value="${l2.id}" ${l2.id === x.leistungId ? 'selected' : ''} ${l2.id !== x.leistungId && K.preise.some(y => y.leistungId === l2.id) ? 'disabled' : ''}>${esc(l2.bezeichnung)}</option>`).join('')
+          + (x.leistungId && !l ? `<option value="${esc(x.leistungId)}" selected>(Leistung gelöscht)</option>` : '');
+        return `<div class="karte form" data-pr="${i}"><div class="pos-kopf"><b>Kundenpreis ${i + 1}</b><button class="btn mini rot-text" data-prdel="${i}">Entfernen</button></div>
+          <label>Leistung<select data-pk="leistungId">${opts}</select></label>
+          <div class="zwei"><label>Preis für diesen Kunden €<input data-pk="preis" inputmode="decimal" value="${x.preis === '' || x.preis === null || x.preis === undefined ? '' : esc(L.zahl(x.preis, 2))}"></label>
+          <label>Standardpreis<input value="${l && l.preis !== '' && l.preis !== null && l.preis !== undefined ? esc(L.eur(l.preis)) + (l.einheit ? ' / ' + esc(l.einheit) : '') : '–'}" disabled></label></div></div>`;
+      }).join('') || '<p class="klein grau aussen">Keine Kundenpreise – es gelten die Standardpreise aus dem Leistungskatalog. Hinterlegte Kundenpreise werden in neuen Angeboten und Rechnungen automatisch vorgeschlagen und bleiben dort änderbar.</p>';
+    }
+    apRender(); kpRender();
+    let gespeichert = !neu;
+    const auto = autoSpeicher({
+      pruefen: () => K.name.trim() ? null : 'Wird gespeichert, sobald ein Name eingetragen ist',
+      leer: neu ? 'Wird automatisch gespeichert' : 'Änderungen werden automatisch gespeichert',
+      speichern: async () => {
+        const rec = klon(K);
+        rec.objekte = rec.objekte.filter(o => o.strasse || o.bezeichnung || o.plz || o.ort || o.hinweis);
+        rec.ansprechpartner = rec.ansprechpartner.filter(a => [a.name, a.funktion, a.tel, a.mail, a.notiz].some(v => String(v || '').trim()));
+        rec.preise = rec.preise.filter(x => x.leistungId && x.preis !== '' && x.preis !== null && !isNaN(Number(x.preis)));
+        await DB.speichere('kunden', rec); await laden(); gespeichert = true;
+      }
+    });
     $('#inhalt').addEventListener('input', e => {
       const t = e.target;
       if (t.dataset.k) K[t.dataset.k] = t.type === 'checkbox' ? t.checked : t.value;
-      if (t.dataset.ok) K.objekte[Number(t.closest('[data-o]').dataset.o)][t.dataset.ok] = t.value;
+      else if (t.dataset.ok) K.objekte[Number(t.closest('[data-o]').dataset.o)][t.dataset.ok] = t.value;
+      else if (t.dataset.ak) K.ansprechpartner[Number(t.closest('[data-a]').dataset.a)][t.dataset.ak] = t.value;
+      else if (t.dataset.pk === 'preis') { const v = t.value.trim(); K.preise[Number(t.closest('[data-pr]').dataset.pr)].preis = v === '' ? '' : L.round2(L.parseZahl(v)); }
+      else return;
+      auto.aendern();
     });
-    $('#inhalt').addEventListener('change', e => { const t = e.target; if (t.dataset.k) K[t.dataset.k] = t.type === 'checkbox' ? t.checked : t.value; });
+    $('#inhalt').addEventListener('change', e => {
+      const t = e.target;
+      if (t.dataset.k) { K[t.dataset.k] = t.type === 'checkbox' ? t.checked : t.value; auto.aendern(); }
+      else if (t.dataset.pk === 'leistungId') {
+        const x = K.preise[Number(t.closest('[data-pr]').dataset.pr)];
+        x.leistungId = t.value;
+        const l = leistungVon(t.value);
+        if (l && (x.preis === '' || x.preis === null) && l.preis !== '' && l.preis !== null && l.preis !== undefined) x.preis = Number(l.preis);
+        kpRender(); auto.aendern();
+      } else if (t.dataset.ak) apKopf(Number(t.closest('[data-a]').dataset.a));
+    });
+    $('#apNeu').onclick = () => { K.ansprechpartner.push({ id: uid(), name: '', funktion: '', tel: '', mail: '', notiz: '' }); apRender(); const l = $$('#ansprech [data-a]').pop(); if (l) l.querySelector('input').focus(); };
+    $('#kpNeu').onclick = () => { K.preise.push({ leistungId: '', preis: '' }); kpRender(); };
+    $('#ansprech').addEventListener('click', async e => {
+      const b = e.target.closest('[data-adel]'); if (!b) return;
+      if (!await bestaetigen('Ansprechpartner entfernen?', '', 'Entfernen', true)) return;
+      K.ansprechpartner.splice(Number(b.dataset.adel), 1); apRender(); auto.aendern();
+    });
+    $('#kpreise').addEventListener('click', async e => {
+      const b = e.target.closest('[data-prdel]'); if (!b) return;
+      if (!await bestaetigen('Kundenpreis entfernen?', 'Danach gilt wieder der Standardpreis. Bestehende Belege bleiben unverändert.', 'Entfernen', true)) return;
+      K.preise.splice(Number(b.dataset.prdel), 1); kpRender(); auto.aendern();
+    });
     $('#objNeu').onclick = () => { K.objekte.push({ id: uid(), bezeichnung: '', strasse: '', plz: '', ort: '', hinweis: '' }); objRender(); };
     $('#objekte').addEventListener('click', async e => {
       const b = e.target.closest('[data-odel]');
       if (!b) return;
       if (!await bestaetigen('Objekt entfernen?', 'Bereits festgeschriebene Belege behalten ihre Objektangabe.', 'Entfernen', true)) return;
-      K.objekte.splice(Number(b.dataset.odel), 1); objRender();
+      K.objekte.splice(Number(b.dataset.odel), 1); objRender(); auto.aendern();
     });
     $('#ksave').onclick = async () => {
-      if (!K.name.trim()) { toast('Bitte einen Namen eingeben', 'rot'); return; }
-      K.objekte = K.objekte.filter(o => o.strasse || o.bezeichnung);
-      await DB.speichere('kunden', K); await laden();
+      if (!K.name.trim()) {
+        if (!gespeichert) { toast('Bitte einen Namen eingeben', 'rot'); return; }
+        toast('Der Name darf nicht leer sein', 'rot'); return;
+      }
+      auto.aendern();
+      if (!await auto.jetzt()) return;
       toast('Kunde gespeichert', 'ok');
       gehe(zurueck || '#/kunden');
     };
     const kd = $('#kdel');
     if (kd) kd.onclick = async () => {
       if (!await bestaetigen('Kunde löschen?', `<b>${esc(K.name)}</b> wird endgültig gelöscht.`, 'Löschen', true)) return;
+      aktiverSpeicher = null; seite.verlassen = null;
       await DB.loesche('kunden', K.id); await laden(); gehe('#/kunden');
     };
   }
@@ -862,16 +1064,24 @@
       <label>Intervall (für Angebote)<select data-x="intervall">${L.INTERVALLE.map(x => `<option ${x[0] === X.intervall ? 'selected' : ''}>${x[0]}</option>`).join('')}</select></label>
       <label>Interne Notiz<textarea data-x="intern" rows="2">${esc(X.intern)}</textarea></label></div>
       ${neu ? '' : '<button class="btn rot-text voll" id="ldel">Leistung löschen</button>'}
-      <div class="leiste"><button class="btn primaer voll" id="lsave">Speichern</button></div>`, { zurueck: '#/leistungen', tab: 'mehr', leiste: true });
-    const set = e => { const t = e.target; if (t.dataset.x) X[t.dataset.x] = t.dataset.x === 'preis' ? (t.value.trim() === '' ? null : L.parseZahl(t.value)) : t.value; };
+      <div class="leiste"><button class="btn primaer voll" id="lsave">Fertig</button></div>`, { zurueck: '#/leistungen', tab: 'mehr', leiste: true });
+    const auto = autoSpeicher({
+      pruefen: () => X.bezeichnung.trim() ? null : 'Wird gespeichert, sobald eine Bezeichnung eingetragen ist',
+      leer: neu ? 'Wird automatisch gespeichert' : 'Änderungen werden automatisch gespeichert',
+      speichern: async () => { await DB.speichere('leistungen', klon(X)); await laden(); }
+    });
+    const set = e => { const t = e.target; if (!t.dataset.x) return; X[t.dataset.x] = t.dataset.x === 'preis' ? (t.value.trim() === '' ? null : L.parseZahl(t.value)) : t.value; auto.aendern(); };
     $('#inhalt').addEventListener('input', set); $('#inhalt').addEventListener('change', set);
     $('#lsave').onclick = async () => {
       if (!X.bezeichnung.trim()) { toast('Bitte eine Bezeichnung eingeben', 'rot'); return; }
-      await DB.speichere('leistungen', X); await laden(); toast('Leistung gespeichert', 'ok'); gehe('#/leistungen');
+      auto.aendern();
+      if (!await auto.jetzt()) return;
+      toast('Leistung gespeichert', 'ok'); gehe('#/leistungen');
     };
     const d = $('#ldel');
     if (d) d.onclick = async () => {
       if (!await bestaetigen('Leistung löschen?', 'Bestehende Belege bleiben unverändert.', 'Löschen', true)) return;
+      aktiverSpeicher = null; seite.verlassen = null;
       await DB.loesche('leistungen', X.id); await laden(); gehe('#/leistungen');
     };
   }
@@ -883,7 +1093,29 @@
       <a class="listzeile" href="#/import"><div><b>Bestehende Rechnungen importieren</b><small>Bereits geschriebene Rechnungen (PDF) übernehmen</small></div><span>›</span></a>
       <a class="listzeile" href="#/einstellungen"><div><b>Einstellungen</b><small>Unternehmen, Logo, Bank, Steuer, Nummern, Texte</small></div><span>›</span></a>
       <a class="listzeile" href="#/sicherung"><div><b>Datensicherung</b><small>${esc(backupText())}</small></div><span>›</span></a>
-      <a class="listzeile" href="#/hilfe"><div><b>Hilfe</b><small>Kurzanleitung</small></div><span>›</span></a></div>`, { tab: 'mehr' });
+      <a class="listzeile" href="#/hilfe"><div><b>Hilfe</b><small>Kurzanleitung</small></div><span>›</span></a>
+      <a class="listzeile" href="#/diagnose"><div><b>Anzeige prüfen</b><small>Messwerte zu Bildschirm und Navigationsleiste</small></div><span>›</span></a></div>`, { tab: 'mehr' });
+  }
+
+  // Diagnose: tatsächliche Bildschirm-/Fensterwerte dieses Geräts (für die Fehlersuche an der Navigationsleiste)
+  function diagnose() {
+    if (window.Rahmen) Rahmen.messen();
+    const d = window.Rahmen ? Rahmen.diagnose() : {};
+    const z = (a, b) => `<div class="zeile"><span>${esc(a)}</span><b class="klein" style="text-align:right">${esc(b)}</b></div>`;
+    const sa = d.sicherheitszone || {};
+    const rr = x => x ? x.oben + ' – ' + x.unten + ' (Höhe ' + x.hoehe + ')' : '–';
+    const text = JSON.stringify(d, null, 1);
+    seite('Anzeige prüfen', `<div class="karte"><div class="k-titel">Messwerte</div>
+      ${z('Als Home-Bildschirm-App', d.homeBildschirm ? 'ja' : 'nein (Safari)')}${z('Bildschirm', d.bildschirm)}${z('Fenster (gemeldet)', d.fenster)}
+      ${z('Sichtbarer Bereich', d.sichtbar)}${z('Dokument', d.dokument)}
+      ${z('Sicherheitszone oben / unten', sa.oben + ' / ' + sa.unten + ' px')}${z('App-Rahmen', rr(d.rahmen))}${z('Navigationsleiste', rr(d.navigation))}
+      ${z('Höhenkorrektur', d.korrektur)}</div>
+      <div class="karte"><p class="klein">Die Navigationsleiste muss unten bei der Bildschirmhöhe enden (Wert „Navigationsleiste“ … bis = Bildschirmhöhe). Bei Problemen bitte einen Screenshot dieser Seite schicken.</p>
+      <p class="klein grau" style="word-break:break-all">${esc(d.geraet || '')}</p>
+      <button class="btn hell voll" id="diagKopie">Messwerte kopieren</button></div>`, { zurueck: '#/mehr', tab: 'mehr' });
+    $('#diagKopie').onclick = async () => {
+      try { await navigator.clipboard.writeText(text); toast('Messwerte kopiert', 'ok'); } catch (e) { toast('Kopieren nicht möglich', 'rot'); }
+    };
   }
 
   function einstellungen() {
@@ -929,9 +1161,9 @@
         <p class="klein grau">Nächste Angebotsnummer: <b id="angNext"></b></p>
         ${t('texte.angEinleitung', 'Einleitungstext Angebot')}${t('texte.angBedingungen', 'Angebotsbedingungen')}${t('texte.angSchluss', 'Schlusssatz Angebot')}</div>
       <div class="karte form"><div class="k-titel">Allgemein</div>${f('texte.gruss', 'Grußformel')}</div>
-      <div class="leiste"><button class="btn primaer voll" id="esave">Speichern</button></div>`, { zurueck: '#/mehr', tab: 'mehr', leiste: true });
+      <div class="leiste"><button class="btn primaer voll" id="esave">Fertig</button></div>`, { zurueck: '#/mehr', tab: 'mehr', leiste: true });
     function naechste() {
-      const ex = typ => (typ === 'RE' ? S.rechnungen : S.angebote).filter(x => x.nr).map(x => x.nr);
+      const ex = typ => belegteNummern(typ);
       $('#reNext').textContent = L.naechsteNummer('RE', L.iso(new Date()), E, ex('RE'));
       const jahre = {};
       for (const r of S.rechnungen.filter(x => x.nr)) {
@@ -961,14 +1193,22 @@
       else if (k === 'ustSatzProzent') E.ustSatz = L.parseZahl(el.value) / 100;
       else o[k] = el.value;
       naechste();
+      auto.aendern();
     };
+    let verringernOk = false;
+    const kleiner = k => Number(E[k].jahr) === Number(S.einst[k].jahr) && Number(E[k].letzte) < Number(S.einst[k].letzte);
+    const auto = autoSpeicher({
+      pruefen: () => !verringernOk && (kleiner('reKreis') || kleiner('angKreis')) ? 'Nicht gespeichert: Nummernkreis verringert – bitte „Fertig“ antippen und bestätigen' : null,
+      speichern: async () => { const rec = klon(E); delete rec.ustSatzProzent; await DB.setMeta('einstellungen', rec); await laden(); verringernOk = false; }
+    });
     $('#inhalt').addEventListener('input', set); $('#inhalt').addEventListener('change', set);
     $('#esave').onclick = async () => {
-      const alt = S.einst;
-      const kleiner = (k, p) => Number(E[k].jahr) === Number(alt[k].jahr) && Number(E[k].letzte) < Number(alt[k].letzte);
-      if ((kleiner('reKreis') || kleiner('angKreis')) && !await bestaetigen('Nummernkreis verringern?', 'Die zuletzt vergebene Nummer wird verringert. Doppelte Nummern verhindert die App, trotzdem nur ändern, wenn Sie sicher sind.', 'Trotzdem speichern', true)) return;
-      delete E.ustSatzProzent;
-      await DB.setMeta('einstellungen', E); await laden();
+      if ((kleiner('reKreis') || kleiner('angKreis'))) {
+        if (!await bestaetigen('Nummernkreis verringern?', 'Die zuletzt vergebene Nummer wird verringert. Doppelte Nummern verhindert die App, trotzdem nur ändern, wenn Sie sicher sind.', 'Trotzdem speichern', true)) return;
+        verringernOk = true;
+      }
+      auto.aendern();
+      if (!await auto.jetzt()) return;
       toast('Einstellungen gespeichert', 'ok');
     };
     $('#logoDatei').onchange = async e => {
@@ -1007,29 +1247,76 @@
 
   // ------------------------------------------------------------------ Datensicherung
   async function sicherung() {
-    let persist = '';
-    if (navigator.storage && navigator.storage.persisted) persist = await navigator.storage.persisted() ? 'Dauerhafter Speicher ist aktiv.' : 'Der Browser kann Daten bei Speicherknappheit löschen – regelmäßige Backups sind wichtig.';
+    let persist = '', speicher = '';
+    if (navigator.storage && navigator.storage.persisted) persist = await navigator.storage.persisted() ? 'Dauerhafter Speicher ist aktiv (iOS löscht die Daten nicht bei Speicherknappheit).' : 'Hinweis: Der Browser darf die Daten bei Speicherknappheit löschen – darum ist das exportierte Backup wichtig.';
+    if (navigator.storage && navigator.storage.estimate) {
+      try {
+        const e = await navigator.storage.estimate();
+        const mb = x => (x / 1048576).toLocaleString('de-DE', { maximumFractionDigits: 1 }) + ' MB';
+        const ant = e.quota ? Math.min(100, e.usage / e.quota * 100) : 0;
+        speicher = `<div class="zeile"><span>Belegter Speicher</span><b>${mb(e.usage || 0)}${e.quota ? ' von ' + mb(e.quota) : ''}</b></div>
+          ${e.quota ? `<div class="speicherbalken"><i style="width:${Math.max(1, ant).toFixed(1)}%"></i></div>` : ''}${ant > 80 ? '<p class="klein rottext"><b>Speicher fast voll.</b> Bitte ein Backup exportieren.</p>' : ''}`;
+      } catch (e) { /* nicht verfügbar */ }
+    }
+    const liste = await Sicherungen.liste();
+    const st = r => `${r.anzahl.kunden} Kunden · ${r.anzahl.rechnungen} Rechnungen · ${r.anzahl.angebote} Angebote${r.anzahl.entwuerfe ? ' · ' + r.anzahl.entwuerfe + ' Entwürfe' : ''}${r.anzahl.dokumente ? ' · ' + r.anzahl.dokumente + ' Dokumente' : ''}`;
+    const nieExportiert = !S.meta.letztesBackup;
     seite('Datensicherung', `
-      <div class="karte ${backupFaellig() ? 'warnrand' : ''}"><div class="k-titel">Status</div><p><b>${esc(backupText())}</b></p>
-        <p class="klein grau">${S.meta.aenderungen} Änderung(en) seit dem letzten Backup. ${esc(persist)}</p>
-        <p class="klein">Ihre Daten liegen <b>nur auf diesem iPhone</b>. Geht das Gerät verloren oder werden die Website-Daten gelöscht, sind sie weg. Erstellen Sie deshalb regelmäßig (mindestens wöchentlich) ein Backup und speichern Sie es z. B. in „Dateien“ / iCloud Drive oder per AirDrop auf Ihrem Computer.</p>
-        <button class="btn gross primaer voll" id="bExport">Backup jetzt erstellen</button></div>
-      <div class="karte"><div class="k-titel">Backup wiederherstellen</div>
-        <p class="klein">Ersetzt <b>alle</b> Daten in der App durch den Stand der Backup-Datei (auch zum Einlesen der Startdaten).</p>
-        <button class="btn gross hell voll" id="bImport">Backup-Datei importieren</button></div>
-      <div class="karte"><div class="k-titel">Inhalt</div>
+      <div class="karte"><div class="k-titel">1 · Live-Speicher</div>
+        <p class="klein">Jede Änderung wird <b>sofort</b> dauerhaft auf diesem iPhone gespeichert – auch ohne Internet. Ein Speichern beim Schließen der App ist nicht nötig.</p>
+        ${speicher}<p class="klein grau">${esc(persist)}</p></div>
+
+      <div class="karte"><div class="k-titel">2 · Automatische Sicherungspunkte (nur auf diesem iPhone)</div>
+        <p class="klein">Nach jeder gespeicherten Änderung legt die App automatisch einen Sicherungspunkt an (die letzten ${Sicherungen.MAX_NEUESTE} sowie je Tag einer für ${Sicherungen.TAGE} Tage). Damit lässt sich ein früherer Stand wiederherstellen.</p>
+        <p class="klein rottext">Kein Schutz bei Verlust oder Zurücksetzen des iPhones oder beim Löschen der App – dafür das exportierte Backup (3).</p>
+        <div class="zeile"><span>Letzter Sicherungspunkt</span><b>${liste[0] ? esc(datumZeit(liste[0].erstellt)) : '–'}</b></div>
+        <div class="zeile"><span>Anzahl</span><b>${liste.length}</b></div>
+        <div class="sich-liste" id="sichListe">${liste.map((r, i) => `<div class="listzeile"><div><b>${esc(datumZeit(r.erstellt))}${i === 0 ? ' · aktuell' : ''}</b><small style="white-space:normal">${esc(r.anlass)}</small><small>${esc(st(r))}</small></div>
+          ${i === 0 ? '' : `<button class="btn mini hell" data-wieder="${r.id}">Wiederherstellen</button>`}</div>`).join('') || '<p class="leer">Noch kein Sicherungspunkt.</p>'}</div></div>
+
+      <div class="karte ${backupFaellig() || nieExportiert ? 'warnrand' : ''}"><div class="k-titel">3 · Vollständiges Backup (Export)</div>
+        ${nieExportiert ? '<div class="banner warn"><b>Noch kein externes Backup exportiert</b><span>Ohne exportiertes Backup sind alle Daten verloren, wenn das iPhone verloren geht oder die App gelöscht wird.</span></div>' : ''}
+        <p><b>${esc(backupText())}</b></p>
+        <p class="klein grau">${S.meta.aenderungen} Änderung(en) seit dem letzten Export.</p>
+        <p class="klein">Enthält alle Daten: Unternehmensdaten, Logo, Kunden, Leistungen, Angebote, Rechnungen, Zahlungen, Einstellungen und die Original-Dokumente importierter Rechnungen. Wird nur auf Ihren Wunsch über den iOS-Teilen-Dialog gespeichert (z. B. „In Dateien sichern“ → iCloud Drive) – die App schreibt nie selbst in „Dateien“ oder iCloud.</p>
+        <button class="btn gross primaer voll" id="bExport">Backup jetzt exportieren</button>
+        <button class="btn hell voll" id="bImport">Backup-Datei wiederherstellen</button>
+        <p class="klein grau">Beim Wiederherstellen werden alle aktuellen Daten durch das Backup ersetzt. Vorher legt die App automatisch einen Sicherungspunkt des aktuellen Stands an.</p></div>
+
+      <div class="karte"><div class="k-titel">Startdaten-Datei</div>
+        <p class="klein">„Derletal_Startdaten.json“ enthält nur den Stand der ersten Übernahme aus Excel (Unternehmensdaten, Logo, Kunden, Leistungen) – <b>kein aktuelles Backup</b>. Sie kann nur in eine leere App geladen werden.</p></div>
+
+      <div class="karte"><div class="k-titel">Inhalt der App</div>
         <div class="zeile"><span>Kunden</span><b>${S.kunden.length}</b></div><div class="zeile"><span>Leistungen</span><b>${S.leistungen.length}</b></div>
         <div class="zeile"><span>Angebote</span><b>${S.angebote.length}</b></div><div class="zeile"><span>Rechnungen</span><b>${S.rechnungen.length}</b></div>
-        <div class="zeile"><span>davon importiert (mit Original-PDF)</span><b>${S.rechnungen.filter(r => r.historisch).length} (${S.rechnungen.filter(r => r.historisch && r.dateiId).length})</b></div>
-        <p class="klein grau">Das Backup enthält auch die Original-PDFs der importierten Rechnungen.</p></div>`,
+        <div class="zeile"><span>davon importiert (mit Original-Dokument)</span><b>${S.rechnungen.filter(r => r.historisch).length} (${S.rechnungen.filter(r => r.historisch && r.dateiId).length})</b></div></div>`,
     { zurueck: '#/mehr', tab: 'mehr' });
     $('#bExport').onclick = backupErstellen;
     $('#bImport').onclick = () => importDialog();
+    $('#sichListe').addEventListener('click', async e => {
+      const b = e.target.closest('[data-wieder]');
+      if (!b) return;
+      const r = liste.find(x => x.id === b.dataset.wieder);
+      const fehlen = S.rechnungen.filter(x => x.nr && !(r.daten.rechnungen || []).some(y => y.id === x.id || y.nr === x.nr)).map(x => x.nr)
+        .concat(S.angebote.filter(x => x.nr && !(r.daten.angebote || []).some(y => y.id === x.id || y.nr === x.nr)).map(x => x.nr));
+      const w = await dialog('Sicherungspunkt wiederherstellen?', `<p>Stand vom <b>${esc(datumZeit(r.erstellt))}</b><br>${esc(st(r))}</p>
+        <p class="klein">Der aktuelle Stand wird vorher automatisch als Sicherungspunkt gespeichert und kann wiederhergestellt werden.</p>
+        ${fehlen.length ? `<p class="rottext"><b>Diese festgeschriebenen Belege sind im Sicherungspunkt nicht enthalten und würden aus der App entfernt:</b> ${fehlen.map(esc).join(', ')}.<br>Ihre Nummern werden trotzdem nie erneut vergeben.</p><label>Zur Bestätigung WIEDERHERSTELLEN eingeben<input name="ok" autocomplete="off" autocapitalize="characters"></label>` : ''}`,
+        [{ text: 'Abbrechen', art: 'hell' }, { text: 'Wiederherstellen', art: 'rot', wert: 'werte', pruefe: x => !fehlen.length || String(x.ok).trim().toUpperCase() === 'WIEDERHERSTELLEN' }]);
+      if (!w) return;
+      try {
+        await Sicherungen.wiederherstellen(r.id);
+        await laden();
+        toast('Stand vom ' + datumZeit(r.erstellt) + ' wiederhergestellt', 'ok');
+        sicherung();
+      } catch (err) { toast('Wiederherstellung fehlgeschlagen – Daten unverändert: ' + err.message, 'rot'); }
+    });
   }
   async function backupErstellen() {
-    const d = await DB.exportieren();
+    let d;
+    try { d = await DB.exportieren(); } catch (e) { toast('Backup konnte nicht erstellt werden: ' + e.message, 'rot'); return; }
     const jetzt = new Date();
-    const name = 'Backup_' + L.iso(jetzt) + '_' + String(jetzt.getHours()).padStart(2, '0') + String(jetzt.getMinutes()).padStart(2, '0') + '.json';
+    const name = 'Derletal_Backup_' + L.iso(jetzt) + '_' + String(jetzt.getHours()).padStart(2, '0') + String(jetzt.getMinutes()).padStart(2, '0') + '.json';
     const datei = new File([JSON.stringify(d)], name, { type: 'application/json' });
     const ok = await teilen(datei, 'Backup');
     if (!ok) { toast('Backup abgebrochen – nichts gespeichert', 'rot'); return; }
@@ -1039,6 +1326,8 @@
     toast('Backup erstellt', 'ok');
     route();
   }
+  // Startdaten-Datei (erste Übernahme aus Excel) – kein Backup
+  const istStartdaten = d => !!d && !!d.quelle && d.art !== 'vollbackup';
   function importDialog() {
     const inp = document.createElement('input');
     inp.type = 'file'; inp.accept = '.json,application/json';
@@ -1048,14 +1337,24 @@
       let d;
       try { d = JSON.parse(await file.text()); } catch (e) { toast('Datei ist kein gültiges Backup', 'rot'); return; }
       if (!d || d.format !== 'belege-backup' || !d.einstellungen) { toast('Datei ist keine gültige Sicherung', 'rot'); return; }
-      const info = `${(d.kunden || []).length} Kunden · ${(d.leistungen || []).length} Leistungen · ${(d.angebote || []).length} Angebote · ${(d.rechnungen || []).length} Rechnungen<br>Stand: ${d.erstellt ? datumZeit(d.erstellt) : '?'}`;
       const vorhanden = S.rechnungen.length + S.angebote.length + S.kunden.length > 0;
-      const w = await dialog('Backup importieren?', `<p>${info}</p>${vorhanden ? '<p class="rottext"><b>Alle aktuellen Daten in der App werden ersetzt.</b></p><label>Zur Bestätigung ERSETZEN eingeben<input name="ok" autocomplete="off" autocapitalize="characters"></label>' : ''}`,
-        [{ text: 'Abbrechen', art: 'hell' }, { text: 'Importieren', art: vorhanden ? 'rot' : 'primaer', wert: 'werte', pruefe: x => !vorhanden || String(x.ok).trim().toUpperCase() === 'ERSETZEN' }]);
+      const start = istStartdaten(d);
+      if (start && vorhanden) {
+        await dialog('Das ist die Startdaten-Datei', `<p>Diese Datei enthält nur den Stand der ersten Übernahme (${(d.kunden || []).length} Kunden, ${(d.leistungen || []).length} Leistungen, ${(d.rechnungen || []).length} Rechnungen) und ist <b>kein aktuelles Backup</b>.</p><p>Sie kann nur in eine leere App geladen werden. Ihre aktuellen Daten bleiben unverändert.</p><p class="klein">Zum Wiederherstellen bitte eine exportierte Backup-Datei („Derletal_Backup_…json“) wählen oder einen automatischen Sicherungspunkt verwenden.</p>`, [{ text: 'OK', art: 'primaer' }]);
+        return;
+      }
+      const titel = start ? 'Startdaten laden?' : 'Backup wiederherstellen?';
+      const info = `${(d.kunden || []).length} Kunden · ${(d.leistungen || []).length} Leistungen · ${(d.angebote || []).length} Angebote · ${(d.rechnungen || []).length} Rechnungen${(d.dateien || []).length ? ' · ' + d.dateien.length + ' Dokumente' : ''}<br>${start ? 'Startdaten (erste Übernahme)' : 'Backup vom ' + (d.erstellt ? datumZeit(d.erstellt) : '?')}`;
+      const fehlen = S.rechnungen.filter(x => x.nr && !(d.rechnungen || []).some(y => y.id === x.id || y.nr === x.nr)).map(x => x.nr);
+      const w = await dialog(titel, `<p>${info}</p>${vorhanden ? `<p class="rottext"><b>Alle aktuellen Daten in der App werden ersetzt.</b>${fehlen.length ? ' Im Backup fehlen ' + fehlen.length + ' Rechnung(en), die jetzt in der App sind: ' + fehlen.slice(0, 8).map(esc).join(', ') + (fehlen.length > 8 ? ' …' : '') + '. Ihre Nummern werden nie erneut vergeben.' : ''}</p><p class="klein">Der aktuelle Stand wird vorher automatisch als Sicherungspunkt gespeichert.</p><label>Zur Bestätigung ERSETZEN eingeben<input name="ok" autocomplete="off" autocapitalize="characters"></label>` : ''}`,
+        [{ text: 'Abbrechen', art: 'hell' }, { text: start ? 'Laden' : 'Importieren', art: vorhanden ? 'rot' : 'primaer', wert: 'werte', pruefe: x => !vorhanden || String(x.ok).trim().toUpperCase() === 'ERSETZEN' }]);
       if (!w) return;
-      await DB.importieren(d);
+      try {
+        if (vorhanden) { await Sicherungen.jetzt(); await Sicherungen.erstellen('Stand vor dem Einspielen eines Backups', true); }
+        await DB.importieren(d);
+      } catch (e) { toast('Import fehlgeschlagen – Daten unverändert: ' + e.message, 'rot'); return; }
       await laden();
-      toast('Daten importiert', 'ok');
+      toast(start ? 'Startdaten geladen' : 'Backup wiederhergestellt', 'ok');
       gehe('#/');
     };
     inp.click();
@@ -1067,9 +1366,13 @@
       <h3>Monatsrechnungen</h3><p>Rechnungen mit „Monatlich wiederkehrend“ erscheinen im Folgemonat auf der Startseite unter „Monatsrechnungen fällig“. Ein Tipp legt den Entwurf für den nächsten Leistungsmonat an. Alternativ: Rechnung öffnen → „Kopie für Folgemonat“.</p>
       <h3>Platzhalter</h3><p>[Monat] wird zu „11/2026“, [Monatsname] zu „November 2026“ – maßgeblich ist der Leistungszeitraum „von“, sonst das Rechnungsdatum.</p>
       <h3>Fehler korrigieren</h3><p>Festgeschriebene Rechnungen sind unveränderlich. Bereits versendet → „Rechnung stornieren“ (Stornorechnung mit eigener Nummer) und neu erstellen. Noch nicht versendet und letzte Nummer → „Letzte Rechnung zurücknehmen“.</p>
-      <h3>Bestehende Rechnungen importieren</h3><p>Rechnungen → „Bestehende Rechnung importieren“ (oder Mehr). Eine oder mehrere PDF-Dateien wählen: Die App liest Nummer, Datum, Zeitraum, Kunde, Anschrift, Positionen und Betrag aus – alle Werte vor dem Speichern prüfen. Gespeichert werden die Original-Nummer, das Original-Datum, der Originalbetrag und die unveränderte PDF. Es wird keine neue Nummer vergeben; bereits vorhandene Nummern werden nicht überschrieben.</p>
+      <h3>Bestehende Rechnungen importieren</h3><p>Rechnungen → „PDF importieren“. Eine oder mehrere PDF-Dateien wählen: Die App liest Nummer, Datum, Zeitraum, Kunde, Anschrift, Positionen und Betrag aus – alle Werte vor dem Speichern prüfen. Gespeichert werden die Original-Nummer, das Original-Datum, der Originalbetrag und die unveränderte PDF. Es wird keine neue Nummer vergeben; bereits vorhandene Nummern werden nicht überschrieben. Eingescannte PDFs (nur Bilder) können per Texterkennung ausgelesen werden.</p>
+      <h3>Papierrechnung scannen</h3><p>Rechnungen → „Rechnung scannen“ → „Seite fotografieren“. Die App erkennt den Blattrand (die vier Ecken lassen sich verschieben), richtet die Seite gerade aus und verbessert den Kontrast. Mehrseitige Rechnungen: „Weitere Seite fotografieren“. Mit „Fertig“ wird der Text auf dem iPhone erkannt – nichts wird hochgeladen. <b>Gelb markierte Felder sind unsicher gelesen</b>; Hinweise unter „Bitte prüfen“ zeigen Widersprüche (z. B. Positionen ≠ Gesamtbetrag). Gespeichert werden die unveränderten Originalfotos und eine PDF der aufbereiteten Seiten. Dasselbe Foto oder eine bereits vorhandene Rechnungsnummer wird nicht doppelt übernommen. Die Texterkennung (ca. 6 MB) wird beim ersten Scan einmalig geladen und funktioniert danach offline.</p>
+      <h3>Ansprechpartner und Kundenpreise</h3><p>Kunde öffnen → „Ansprechpartner hinzufügen“ (Name, Funktion, Telefon, E-Mail, Notizen). Unter „Kundenpreise“ lässt sich je Leistung ein eigener Preis hinterlegen. Bei neuen Angeboten und Rechnungen wird er automatisch vorgeschlagen („Kundenpreis“ unter dem Preisfeld) und bleibt änderbar. Festgeschriebene Belege ändern sich dadurch nicht.</p>
       <h3>Zahlungen</h3><p>Rechnung öffnen → „Zahlung erfassen“. Teilzahlungen sind möglich; offene Beträge und überfällige Rechnungen zeigt die Startseite.</p>
-      <h3>Datensicherung</h3><p>Alle Daten liegen nur auf diesem iPhone. Mehr → Datensicherung → „Backup jetzt erstellen“ und die Datei in „Dateien“/iCloud Drive sichern. Die App erinnert nach ${BACKUP_TAGE} Tagen oder ${BACKUP_AENDERUNGEN} Änderungen.</p>
+      <h3>Speichern und Datensicherung</h3><p>Jede Änderung wird sofort auf dem iPhone gespeichert – oben erscheint „✓ Gespeichert“ bzw. bei einem Problem „Speichern fehlgeschlagen“. Einen Speichern-Knopf braucht es nicht. Zusätzlich legt die App nach Änderungen automatisch <b>Sicherungspunkte</b> auf dem Gerät an (die letzten 30 sowie je einen pro Tag der letzten 14 Tage) – Mehr → Datensicherung → „Wiederherstellen“. Diese Sicherungspunkte liegen ebenfalls auf dem iPhone und schützen nicht vor Verlust oder Löschen der App. Deshalb regelmäßig „Backup jetzt erstellen“ und die Datei in „Dateien“/iCloud Drive ablegen (nur auf Ihren Wunsch, nie automatisch). Die App erinnert nach ${BACKUP_TAGE} Tagen oder ${BACKUP_AENDERUNGEN} Änderungen. Die „Startdaten“-Datei ist kein Backup: Sie kann nur in eine leere App geladen werden.</p>
+      <h3>Kleinunternehmerregelung – was die App rechnet</h3><p>Die Anzeige auf der Startseite ist eine Hilfe, keine Steuerberatung. Annahmen (§ 19 UStG in der Fassung ab 2025): maßgeblich ist der Gesamtumsatz nach <b>vereinnahmten Entgelten</b> (Zahlungseingänge im jeweiligen Jahr; stornierte Rechnungen und Stornorechnungen zählen nicht; bei Rechnungen mit Umsatzsteuer der Nettoanteil), zuzüglich der in den Einstellungen eingetragenen weiteren Umsätze. Grenzen laut Einstellungen (Standard): Vorjahr höchstens 25.000 €, laufendes Jahr höchstens 100.000 €. Im <b>Gründungsjahr</b> (Einstellung „Gründungsjahr“) gilt für das laufende Jahr die Grenze von 25.000 €. Importierte Rechnungen werden genau einmal gezählt. Bitte die Werte mit Ihrer Steuerberatung abstimmen.</p>
+      <h3>Rechnungsnummern</h3><p>Nummern werden nur beim Festschreiben vergeben (ab 2027 im Format RE2027-001), fortlaufend und ohne Doppelvergabe. Jede vergebene Nummer wird zusätzlich in einem Nummernregister vermerkt, das auch nach einer Wiederherstellung erhalten bleibt. Alte und importierte Nummern bleiben unverändert.</p>
       <h3>Wichtig</h3><p>Die App immer vom Home-Bildschirm öffnen, nicht über Safari – beide haben getrennte Speicher.</p></div>`, { zurueck: '#/mehr', tab: 'mehr' });
   }
 
@@ -1077,6 +1380,177 @@
   // Bereits geschriebene und versendete Rechnungen werden mit Originalnummer, Originaldatum, Originalbetrag und
   // unveränderter PDF übernommen. Es wird keine neue Rechnung erzeugt und keine Nummer vergeben.
   const IMP = { liste: [], index: 0, gespeichert: 0, meldungen: [] };
+
+  // ---------------------------------------------------------------- Rechnung scannen (Kamera, mehrseitig, Texterkennung auf dem Gerät)
+  // Die Seiten liegen bis zum Speichern nur im Arbeitsspeicher; gespeichert wird erst die geprüfte Rechnung (mit Originalfotos).
+  const SCAN = { seiten: [], aktuell: null, laeuft: false };
+  function scanZuruecksetzen() { SCAN.seiten = []; SCAN.aktuell = null; SCAN.laeuft = false; }
+  function scanSeite() {
+    if (SCAN.aktuell) return scanZuschnitt();
+    const n = SCAN.seiten.length;
+    seite('Rechnung scannen', `
+      <div class="karte text"><p>Fotografieren Sie eine <b>bereits versendete Papierrechnung</b> Seite für Seite. Die App erkennt den Blattrand, richtet die Seite gerade aus und liest die Angaben auf dem Gerät aus – es wird nichts hochgeladen.</p>
+        <p class="klein grau">Tipp: Blatt flach auf eine dunklere Unterlage legen, von oben fotografieren, Schatten vermeiden. Die Originalfotos werden unverändert gespeichert.</p></div>
+      ${n ? `<div class="k-titel aussen">Seiten (${n})</div><div class="scan-seiten">${SCAN.seiten.map((p, i) => `<div class="scan-seite"><img src="${p.vorschau}" alt="Seite ${i + 1}"><div class="scan-seite-leiste"><b>Seite ${i + 1}</b>
+        <button class="btn mini hell" data-sdreh="${i}">Drehen</button><button class="btn mini hell" data-sneu="${i}">Zuschnitt</button><button class="btn mini rot-text" data-sdel="${i}">Entfernen</button></div></div>`).join('')}</div>` : ''}
+      <label class="btn gross ${n ? 'hell' : 'primaer'} voll datei">${n ? 'Weitere Seite fotografieren' : 'Seite fotografieren'}<input type="file" id="scanKamera" accept="image/*" capture="environment"></label>
+      <label class="btn gross hell voll datei">Foto aus der Mediathek wählen<input type="file" id="scanBilder" accept="image/*" multiple></label>
+      ${n ? `<button class="btn gross primaer voll" id="scanFertig">Fertig – Rechnung auslesen (${n} Seite${n > 1 ? 'n' : ''})</button>
+        <button class="btn hell voll rot-text" id="scanVerwerfen">Scan verwerfen</button>` : ''}
+      <div id="scanStatus"></div>`,
+    { zurueck: '#/import', tab: 're' });
+    const neu = async e => {
+      const files = Array.from(e.target.files || []);
+      e.target.value = '';
+      for (const f of files) {
+        try {
+          const u8 = new Uint8Array(await f.arrayBuffer());
+          const hash = await pruefsumme(u8);
+          if (SCAN.seiten.some(p => p.original.hash === hash)) { toast('Dieses Foto ist bereits enthalten', 'rot'); continue; }
+          const canvas = await Scanner.bildLaden(f, 3000);
+          const e2 = Scanner.eckenFinden(canvas);
+          const p = { original: { name: f.name || ('Seite_' + (SCAN.seiten.length + 1) + '.jpg'), mime: f.type || 'image/jpeg', u8, hash }, canvas, quad: e2.punkte, erkannt: e2.erkannt, drehung: 0 };
+          if (files.length === 1) { SCAN.aktuell = p; return gehe('#/scan'); }
+          scanSeiteFertig(p); SCAN.seiten.push(p);
+        } catch (err) { toast(err.message || 'Bild konnte nicht gelesen werden', 'rot'); }
+      }
+      gehe('#/scan');
+    };
+    $('#scanKamera').onchange = neu; $('#scanBilder').onchange = neu;
+    if (!SCAN.vorgeladen) { SCAN.vorgeladen = true; Scanner.vorladen().then(ok => { if (!ok) SCAN.vorgeladen = false; }); }
+    $$('[data-sdel]').forEach(b => b.onclick = () => { SCAN.seiten.splice(Number(b.dataset.sdel), 1); gehe('#/scan'); });
+    $$('[data-sdreh]').forEach(b => b.onclick = () => { const p = SCAN.seiten[Number(b.dataset.sdreh)]; p.drehung = (p.drehung + 90) % 360; scanSeiteFertig(p); gehe('#/scan'); });
+    $$('[data-sneu]').forEach(b => b.onclick = () => { const i = Number(b.dataset.sneu); SCAN.aktuell = SCAN.seiten[i]; SCAN.aktuell.index = i; gehe('#/scan'); });
+    const v = $('#scanVerwerfen');
+    if (v) v.onclick = async () => {
+      if (await dialog('Scan verwerfen?', '<p>Die fotografierten Seiten werden verworfen. Gespeicherte Rechnungen sind nicht betroffen.</p>', [{ text: 'Abbrechen', art: 'hell' }, { text: 'Verwerfen', art: 'rot', wert: true }])) { scanZuruecksetzen(); gehe('#/scan'); }
+    };
+    const fertig = $('#scanFertig');
+    if (fertig) fertig.onclick = () => scanAuslesen();
+  }
+  function scanSeiteFertig(p) {
+    p.seite = Scanner.seiteHerstellen(p.canvas, p.quad, p.drehung, 2400);
+    const k = document.createElement('canvas'), f = 300 / Math.max(p.seite.width, p.seite.height);
+    k.width = Math.round(p.seite.width * f); k.height = Math.round(p.seite.height * f);
+    k.getContext('2d').drawImage(p.seite, 0, 0, k.width, k.height);
+    p.vorschau = k.toDataURL('image/jpeg', 0.7);
+  }
+  // Ränder prüfen/anpassen: Ecken ziehen
+  function scanZuschnitt() {
+    const p = SCAN.aktuell;
+    seite('Blattrand prüfen', `
+      <div class="karte"><p class="klein">${p.erkannt ? 'Der Blattrand wurde erkannt.' : '<b>Der Blattrand wurde nicht sicher erkannt</b> – es wird das ganze Foto verwendet.'} Ziehen Sie die vier Punkte bei Bedarf auf die Ecken des Blatts.</p></div>
+      <div class="scan-zuschnitt"><canvas id="scanCanvas"></canvas></div>
+      <div class="schnell"><button class="btn gross hell" id="scanGanz">Ganzes Foto</button><button class="btn gross hell" id="scanAuto">Automatisch</button></div>
+      <div class="leiste"><button class="btn hell" id="scanAbbr">Abbrechen</button><button class="btn primaer" id="scanOk">Seite übernehmen</button></div>`,
+    { zurueck: '#/scan', tab: 're', leiste: true });
+    const cv = $('#scanCanvas'), src = p.canvas;
+    const f = Math.min(1, 900 / Math.max(src.width, src.height));
+    cv.width = Math.round(src.width * f); cv.height = Math.round(src.height * f);
+    const ctx = cv.getContext('2d');
+    let q = p.quad.map(x => [x[0] * f, x[1] * f]), ziehen = -1;
+    const zeichnen = () => {
+      ctx.drawImage(src, 0, 0, cv.width, cv.height);
+      ctx.fillStyle = 'rgba(0,0,0,.35)'; ctx.beginPath(); ctx.rect(0, 0, cv.width, cv.height);
+      ctx.moveTo(q[0][0], q[0][1]); for (let i = 3; i >= 1; i--) ctx.lineTo(q[i][0], q[i][1]); ctx.closePath(); ctx.fill('evenodd');
+      ctx.strokeStyle = '#1e6fd9'; ctx.lineWidth = 3; ctx.beginPath(); q.forEach((x, i) => i ? ctx.lineTo(x[0], x[1]) : ctx.moveTo(x[0], x[1])); ctx.closePath(); ctx.stroke();
+      const r = Math.max(10, cv.width / 30);
+      for (const x of q) { ctx.fillStyle = '#fff'; ctx.beginPath(); ctx.arc(x[0], x[1], r, 0, 7); ctx.fill(); ctx.strokeStyle = '#1e6fd9'; ctx.stroke(); }
+    };
+    const punkt = e => { const b = cv.getBoundingClientRect(); return [(e.clientX - b.left) * cv.width / b.width, (e.clientY - b.top) * cv.height / b.height]; };
+    cv.addEventListener('pointerdown', e => {
+      const [x, y] = punkt(e); let best = -1, d = Infinity;
+      q.forEach((c, i) => { const dd = Math.hypot(c[0] - x, c[1] - y); if (dd < d) { d = dd; best = i; } });
+      if (d < cv.width / 6) { ziehen = best; cv.setPointerCapture(e.pointerId); e.preventDefault(); }
+    });
+    cv.addEventListener('pointermove', e => {
+      if (ziehen < 0) return;
+      const [x, y] = punkt(e); q[ziehen] = [Math.max(0, Math.min(cv.width - 1, x)), Math.max(0, Math.min(cv.height - 1, y))]; zeichnen(); e.preventDefault();
+    });
+    cv.addEventListener('pointerup', () => { ziehen = -1; });
+    zeichnen();
+    $('#scanGanz').onclick = () => { q = [[0, 0], [cv.width - 1, 0], [cv.width - 1, cv.height - 1], [0, cv.height - 1]]; zeichnen(); };
+    $('#scanAuto').onclick = () => { q = Scanner.eckenFinden(src).punkte.map(x => [x[0] * f, x[1] * f]); zeichnen(); };
+    $('#scanAbbr').onclick = () => { SCAN.aktuell = null; delete p.index; gehe('#/scan'); };
+    $('#scanOk').onclick = () => {
+      p.quad = q.map(x => [x[0] / f, x[1] / f]);
+      scanSeiteFertig(p);
+      if (p.index === undefined) SCAN.seiten.push(p);
+      delete p.index; SCAN.aktuell = null; gehe('#/scan');
+    };
+  }
+  // Seiten-Bilder aus einer eingescannten PDF (Bild-PDF) als Canvas
+  async function pdfBilderCanvas(bilder) {
+    const out = [];
+    for (const b of bilder) {
+      if (b.jpeg) out.push(await Scanner.bildLaden(new Blob([b.jpeg], { type: 'image/jpeg' }), 3000));
+      else if (b.pixel) {
+        const c = document.createElement('canvas'); c.width = b.breite; c.height = b.hoehe;
+        const ctx = c.getContext('2d'), id = ctx.createImageData(b.breite, b.hoehe);
+        for (let i = 0, j = 0; i < b.breite * b.hoehe; i++, j += 4) {
+          if (b.kanaele === 1) id.data[j] = id.data[j + 1] = id.data[j + 2] = b.pixel[i];
+          else { id.data[j] = b.pixel[i * 3]; id.data[j + 1] = b.pixel[i * 3 + 1]; id.data[j + 2] = b.pixel[i * 3 + 2]; }
+          id.data[j + 3] = 255;
+        }
+        ctx.putImageData(id, 0, 0); out.push(c);
+      }
+    }
+    return out;
+  }
+  // Texterkennung über alle Seiten → Ergebnis wie beim PDF-Import, mit Lesesicherheit je Feld
+  async function ocrAuswerten(canvasListe, statusEl) {
+    const st = t => { if (statusEl) statusEl.innerHTML = `<div class="karte"><p class="klein">${t}</p></div>`; };
+    const seiten = [], konf = [];
+    for (let i = 0; i < canvasListe.length; i++) {
+      const c = canvasListe[i];
+      st(`Texterkennung Seite ${i + 1} von ${canvasListe.length} …`);
+      const r = await Scanner.erkennen(c, (s, p) => { if (/recogniz/.test(s)) st(`Texterkennung Seite ${i + 1} von ${canvasListe.length} … ${Math.round(p * 100)} %`); else if (/load|initializ/.test(s)) st('Texterkennung wird vorbereitet …'); });
+      seiten.push(Scanner.ocrZeilen(r.woerter, c.width, c.width > c.height ? 297 : 210));
+      konf.push(r.konf || 0);
+    }
+    const a = PDFText.analysieren(seiten, S.einst.firma);
+    a.ocr = true; a.ocrKonf = konf.reduce((x, y) => x + y, 0) / Math.max(1, konf.length);
+    a.unsicher = Scanner.unsicherheit(a, seiten);
+    if (!Object.keys(a.erkannt).length) a.ocrFehler = 'Auf den Seiten wurde kein verwertbarer Text erkannt. Bitte die Angaben manuell eintragen.';
+    else if (a.ocrKonf < 60) a.ocrFehler = 'Die Bildqualität ist gering – viele Angaben konnten nicht sicher gelesen werden. Bitte besonders sorgfältig prüfen.';
+    return a;
+  }
+  async function scanAuslesen() {
+    if (SCAN.laeuft) return;
+    SCAN.laeuft = true;
+    const status = $('#scanStatus');
+    $$('#inhalt button, #inhalt input').forEach(b => { b.disabled = true; });
+    try {
+      // bereits gespeicherte Fotos erkennen (Doppelimport)
+      const infos = await DB.dateiInfos();
+      for (const p of SCAN.seiten) {
+        const d = infos.find(x => x.hash === p.original.hash || (x.originale || []).includes(p.original.hash));
+        if (d) {
+          const r = S.rechnungen.find(x => x.dateiId === d.id);
+          await dialog('Bereits gespeichert', `<p>Ein Foto dieses Scans ist bereits ${r ? 'bei Rechnung <b>' + esc(r.nr) + '</b>' : 'in der App'} gespeichert. Die Rechnung wird nicht doppelt übernommen.</p>`, [{ text: 'OK', art: 'primaer' }]);
+          SCAN.laeuft = false; return gehe('#/scan');
+        }
+      }
+      let a = null, fehler = '';
+      try { a = await ocrAuswerten(SCAN.seiten.map(p => p.seite), status); fehler = a.ocrFehler || ''; }
+      catch (e) { fehler = 'Die Texterkennung ist fehlgeschlagen (' + (e.message || e) + '). Bitte die Angaben manuell eintragen.'; }
+      if (status) status.innerHTML = '<div class="karte"><p class="klein">PDF wird erstellt …</p></div>';
+      const jpg = [];
+      for (const p of SCAN.seiten) jpg.push({ jpeg: await Scanner.jpeg(p.seite, 0.8), w: p.seite.width, h: p.seite.height });
+      const nr = a && a.nr ? a.nr : '';
+      const name = 'Scan_' + (nr ? nr.replace(/[^A-Za-z0-9-]+/g, '_') : L.heute()) + '.pdf';
+      const u8 = Scanner.bildPdf(jpg, nr ? 'Rechnung ' + nr + ' (Scan)' : 'Scan');
+      const datei = { name, u8, hash: await pruefsumme(u8), quelle: 'scan', originale: SCAN.seiten.map(p => p.original) };
+      if (a && a.nr && doppelteNr(a.nr)) fehler = 'Achtung: Die Rechnungsnummer ' + a.nr + ' ist bereits vorhanden. Falls sie falsch gelesen wurde, bitte korrigieren – bestehende Rechnungen werden nicht überschrieben.';
+      Object.assign(IMP, { liste: [], index: 0, gespeichert: 0, meldungen: [], scan: true });
+      SCAN.laeuft = false;
+      importFormular(datei, a || { erkannt: {}, positionen: [] }, fehler);
+    } catch (e) {
+      SCAN.laeuft = false;
+      toast(e.message || 'Scan fehlgeschlagen', 'rot'); gehe('#/scan');
+    }
+  }
+
   const zuB64 = u8 => { let s = ''; for (let i = 0; i < u8.length; i += 0x8000) s += String.fromCharCode.apply(null, u8.subarray(i, i + 0x8000)); return btoa(s); };
   const ausB64 = s => Uint8Array.from(atob(s), c => c.charCodeAt(0));
   async function pruefsumme(u8) {
@@ -1096,6 +1570,7 @@
       <div class="karte text"><p>Hier übernehmen Sie <b>bereits geschriebene und versendete Rechnungen</b> in die App – mit Original-Rechnungsnummer, Original-Datum, Originalbetrag und der unveränderten PDF-Datei.</p>
         <p class="klein grau">Es wird keine neue Rechnung erstellt und keine neue Nummer vergeben. Die Daten werden – soweit möglich – aus der PDF gelesen. Sie prüfen und korrigieren alles vor dem Speichern. Bereits vorhandene Rechnungen werden nicht überschrieben.</p></div>
       <label class="btn gross primaer voll datei">PDF-Rechnungen auswählen<input type="file" id="impDateien" accept="application/pdf,.pdf" multiple></label>
+      <a class="btn gross hell voll" href="#/scan">Papierrechnung scannen (Kamera)</a>
       <button class="btn gross hell voll" id="impManuell">Ohne PDF manuell erfassen</button>
       <div class="karte liste"><div class="k-titel">Bereits importiert · ${hist.length} Rechnung(en) · ${L.eur(summe)}</div>
         ${hist.length ? hist.slice().sort(sortDatum).map(reZeile).join('') : '<p class="leer">Noch keine importierten Rechnungen.</p>'}</div>`,
@@ -1124,7 +1599,19 @@
       }
       let a = null, fehler = '';
       try { a = PDFText.analysieren(PDFText.lesen(u8), S.einst.firma); } catch (e) { fehler = 'Die Datei konnte nicht ausgelesen werden (' + (e.message || 'unbekanntes Format') + '). Bitte die Daten manuell eingeben.'; }
-      if (a && !Object.keys(a.erkannt).length) fehler = 'In dieser PDF wurde kein Text gefunden (z. B. eingescannt). Bitte die Daten manuell eingeben.';
+      if (a && !Object.keys(a.erkannt).length) {
+        fehler = 'In dieser PDF wurde kein Text gefunden (z. B. eingescannt). Bitte die Daten manuell eingeben.';
+        let bilder = null;
+        try { bilder = PDFText.bilder(u8).filter(Boolean); } catch (e) { bilder = null; }
+        if (bilder && bilder.length) {
+          const ok = await dialog('Eingescannte PDF', `<p><b>${esc(f.name)}</b> enthält nur Bilder (${bilder.length} Seite(n)).</p><p>Soll der Text auf dem Gerät erkannt werden? Das dauert je Seite einige Sekunden. Die PDF bleibt unverändert.</p>`,
+            [{ text: 'Manuell erfassen', art: 'hell' }, { text: 'Text erkennen', art: 'primaer', wert: true }]);
+          if (ok) {
+            try { a = await ocrAuswerten(await pdfBilderCanvas(bilder)); fehler = a.ocrFehler || ''; }
+            catch (e) { fehler = 'Die Texterkennung ist fehlgeschlagen (' + (e.message || e) + '). Bitte die Daten manuell eingeben.'; a = null; }
+          }
+        }
+      }
       if (a && a.nr && doppelteNr(a.nr)) {
         IMP.meldungen.push(f.name + ': Rechnung ' + a.nr + ' ist bereits vorhanden – übersprungen (wird nicht überschrieben).');
         IMP.index++; continue;
@@ -1157,7 +1644,7 @@
         kundeId: '', kunde: { nr: a.kundenNr || '', name: a.name || '', zusatz: a.zusatz || '', anrede: '', strasse: a.strasse || '', plz: a.plz || '', ort: a.ort || '' },
         objekt: a.objekt || '', angebotNr: a.angebotNr || '', ku: a.ku !== undefined ? !!a.ku : (a.ust ? false : !!S.einst.ku),
         ustSatz: a.ustSatz !== undefined ? a.ustSatz : S.einst.ustSatz, betrag: zahl2(a.gesamt), netto: a.ku ? '' : zahl2(a.netto),
-        positionen: (a.positionen || []).map(p => ({ text: p.text, menge: p.menge === null ? '' : L.zahl(p.menge, p.menge % 1 ? 2 : 0), einheit: p.einheit || '', preis: zahl2(p.preis) })),
+        positionen: (a.positionen || []).map((p, i) => ({ text: p.text, menge: p.menge === null ? '' : L.zahl(p.menge, p.menge % 1 ? 2 : 0), einheit: p.einheit || '', preis: zahl2(p.preis), unsicher: !!(a.unsicher && a.unsicher['pos' + i]) })),
         zahlStatus: 'offen', zahlungen: [], storniertDurch: '', dateiId: '', dateiName: datei ? datei.name : '' };
       // Kunde aus der Kundenliste zuordnen (Kundennummer, sonst Name)
       const nm = s => String(s || '').toLowerCase().replace(/\s+/g, ' ').trim();
@@ -1171,7 +1658,10 @@
     const nrInfo = IMP.liste.length ? ` (${IMP.index + 1}/${IMP.liste.length})` : '';
     // gelb: wichtige Angabe, die in der PDF nicht erkannt wurde und noch leer ist
     const WICHTIG = ['nr', 'datum', 'faellig', 'gesamt', 'name', 'strasse', 'plz', 'ort'];
-    const mark = (key, v) => (a && !vorhanden && WICHTIG.includes(key) && !er[key] && String(v === undefined || v === null ? '' : v).trim() === '') ? 'pruefen' : '';
+    const unsicher = (a && a.unsicher) || {};
+    const mark = (key, v) => (a && !vorhanden && ((WICHTIG.includes(key) && !er[key] && String(v === undefined || v === null ? '' : v).trim() === '') || unsicher[key])) ? 'pruefen' : '';
+    const hinweise = a && !vorhanden && window.Scanner ? Scanner.plausibel(a) : [];
+    const scan = datei && datei.quelle === 'scan';
     const fe = (pfad, label, typ, extra, key) => {
       const v = pfad.split('.').reduce((o, k) => (o ? o[k] : ''), E);
       return `<label class="${mark(key || pfad, v)}">${label}<input data-h="${pfad}" type="${typ || 'text'}" value="${esc(v)}" ${extra || ''}></label>`;
@@ -1179,9 +1669,12 @@
     const kundenOpts = `<option value="">– nicht in der Kundenliste –</option>` + S.kunden.slice().sort((x, y) => x.name.localeCompare(y.name, 'de'))
       .map(k => `<option value="${k.id}" ${k.id === E.kundeId ? 'selected' : ''}>${esc(k.name)}${k.zusatz ? ' (' + esc(k.zusatz) + ')' : ''} · ${esc(k.nr)}</option>`).join('');
     seite((vorhanden ? 'Import korrigieren' : 'Rechnung importieren') + nrInfo, `
-      ${datei ? `<div class="karte"><div class="k-titel">Original-PDF</div><p><b>${esc(datei.name)}</b> · ${Math.round(datei.u8.length / 1024)} KB</p>
-        <p class="klein grau">Die Datei wird unverändert gespeichert.${a && !fehler ? ' Gelb markierte Felder wurden nicht sicher erkannt – bitte alle Angaben prüfen.' : ''}</p>
+      ${datei ? `<div class="karte"><div class="k-titel">${scan ? 'Scan' : 'Original-PDF'}</div><p><b>${esc(datei.name)}</b> · ${Math.round(datei.u8.length / 1024)} KB</p>
+        ${scan ? `<p class="klein grau">${datei.originale.length} Originalfoto(s) werden unverändert gespeichert, dazu eine PDF aus den aufbereiteten Seiten.</p>` : '<p class="klein grau">Die Datei wird unverändert gespeichert.</p>'}
+        ${a && a.ocr ? `<p class="klein"><b>Texterkennung:</b> Die Werte wurden aus dem Bild gelesen (Lesesicherheit ${Math.round(a.ocrKonf || 0)} %). Bitte <b>alle</b> Angaben mit dem Original vergleichen.</p>` : ''}
+        ${a && !fehler ? '<p class="klein grau">Gelb markierte Felder wurden nicht sicher erkannt – bitte alle Angaben prüfen.</p>' : ''}
         ${fehler ? `<p class="rottext klein">${esc(fehler)}</p>` : ''}</div>` : ''}
+      ${hinweise.length ? `<div class="karte warnrand"><div class="k-titel">Bitte prüfen</div>${hinweise.map(x => `<p class="klein">${esc(x)}</p>`).join('')}</div>` : ''}
       ${vorhanden ? `<div class="karte"><p class="klein grau">Importierte Rechnung${vorhanden.dateiName ? ' · Original-PDF: ' + esc(vorhanden.dateiName) + ' (bleibt unverändert)' : ''}. Änderungen betreffen nur die erfassten Angaben.</p></div>` : ''}
       <div class="karte form"><div class="k-titel">Rechnung</div>
         ${fe('nr', 'Original-Rechnungsnummer *', 'text', 'autocapitalize="characters" autocomplete="off"')}
@@ -1217,7 +1710,7 @@
 
     const betrag = () => L.parseZahl(E.betrag);
     function posRender() {
-      $('#impPos').innerHTML = E.positionen.map((p, i) => `<div class="karte form pos" data-i="${i}"><div class="pos-kopf"><b>Position ${i + 1}</b><button class="btn mini rot-text" data-pdel="${i}">Entfernen</button></div>
+      $('#impPos').innerHTML = E.positionen.map((p, i) => `<div class="karte form pos${p.unsicher ? ' warnrand' : ''}" data-i="${i}"><div class="pos-kopf"><b>Position ${i + 1}${p.unsicher ? ' <span class="chip warn">unsicher</span>' : ''}</b><button class="btn mini rot-text" data-pdel="${i}">Entfernen</button></div>
         <label>Beschreibung<textarea data-p="text" rows="2">${esc(p.text)}</textarea></label>
         <div class="drei"><label>Menge<input data-p="menge" inputmode="decimal" value="${esc(p.menge)}"></label><label>Einheit<input data-p="einheit" value="${esc(p.einheit)}"></label><label>Einzelpreis €<input data-p="preis" inputmode="decimal" value="${esc(p.preis)}"></label></div></div>`).join('')
         || '<p class="klein grau aussen">Keine Positionen erkannt. Optional hinzufügen – maßgeblich bleibt der Rechnungsbetrag.</p>';
@@ -1331,6 +1824,12 @@
       let dateiRec = null;
       if (datei) {
         dateiRec = { id: 'd' + uid(), name: datei.name, mime: 'application/pdf', groesse: datei.u8.length, hash: datei.hash, base64: zuB64(datei.u8), erstellt: jetzt };
+        if (datei.quelle === 'scan') {
+          // Originalfotos unverändert (Bytes wie aufgenommen) zusätzlich zur erzeugten PDF
+          dateiRec.quelle = 'scan';
+          dateiRec.originale = datei.originale.map(o => ({ name: o.name, mime: o.mime, groesse: o.u8.length, hash: o.hash, base64: zuB64(o.u8) }));
+          dateiRec.groesse += datei.originale.reduce((x, o) => x + o.u8.length, 0);
+        }
         r.dateiId = dateiRec.id; r.dateiName = datei.name;
       }
       // Kontrolle direkt vor dem Speichern gegen den gespeicherten Stand (nichts überschreiben)
@@ -1341,6 +1840,7 @@
       await laden();
       if (vorhanden) { toast('Angaben gespeichert', 'ok'); gehe('#/rechnung/' + r.id); return; }
       IMP.gespeichert++;
+      if (datei && datei.quelle === 'scan') scanZuruecksetzen();
       if (IMP.liste.length) { toast('Rechnung ' + r.nr + ' importiert', 'ok'); IMP.index++; return importNaechste(); }
       toast('Rechnung ' + r.nr + ' importiert', 'ok');
       gehe('#/rechnung/' + r.id);
@@ -1361,7 +1861,7 @@
         <div class="klein grau">Fällig am ${L.dt(r.faellig)}${r.storniertDurch ? ' · storniert durch ' + esc(r.storniertDurch) : ''}</div>`}
         <p class="klein"><span class="chip grau">Importiert</span> Historische Rechnung – Nummer, Datum und Betrag sind Originalwerte (importiert am ${L.dt(String(r.importiert || '').slice(0, 10))}).</p>
       </div>
-      ${r.dateiId ? `<div class="schnell"><button class="btn gross primaer" id="origTeilen">Original-PDF teilen</button><button class="btn gross hell" id="origAnsehen">Original-PDF ansehen</button></div>`
+      ${r.dateiId ? `<div class="schnell"><button class="btn gross primaer" id="origTeilen">Original-PDF teilen</button><button class="btn gross hell" id="origAnsehen">Original-PDF ansehen</button></div><div id="origFotos"></div>`
         : `<div class="karte"><p class="klein grau">Kein Original-PDF gespeichert.</p><label class="btn hell voll datei">Original-PDF hinzufügen<input type="file" id="origNeu" accept="application/pdf,.pdf"></label></div>`}
       <div class="karte"><div class="k-titel">Rechnungsanschrift</div><p class="klein">${[k.name, k.zusatz, k.strasse, [k.plz, k.ort].filter(Boolean).join(' ')].filter(Boolean).map(esc).join('<br>')}${k.nr ? '<br><span class="grau">Kundennummer ' + esc(k.nr) + '</span>' : ''}</p></div>
       ${storno || r.storniertDurch ? '' : `<div class="karte"><div class="k-titel">Zahlungseingänge</div>
@@ -1375,7 +1875,14 @@
         <p class="klein grau">„Import entfernen“ löscht nur den Eintrag in der App (z. B. bei versehentlich doppelt importierten Rechnungen) – nicht die versendete Rechnung.</p></div>`,
     { zurueck: '#/rechnungen', tab: 're' });
     if (r.dateiId) {
-      DB.datei(r.dateiId).then(d => { original = d ? new File([ausB64(d.base64)], d.name || (r.nr + '.pdf'), { type: 'application/pdf' }) : null; });
+      DB.datei(r.dateiId).then(d => {
+        original = d ? new File([ausB64(d.base64)], d.name || (r.nr + '.pdf'), { type: 'application/pdf' }) : null;
+        const box = $('#origFotos');
+        if (d && d.originale && d.originale.length && box) {
+          box.innerHTML = `<div class="karte"><p class="klein grau">Gescannte Rechnung · ${d.originale.length} Originalfoto(s) unverändert gespeichert.</p><button class="btn hell voll" id="fotosTeilen">Originalfotos teilen</button></div>`;
+          $('#fotosTeilen').onclick = () => teilenMehrere(d.originale.map(o => new File([ausB64(o.base64)], o.name, { type: o.mime })), r.nr);
+        }
+      });
       $('#origTeilen').onclick = () => { if (original) teilen(original, r.nr); else toast('PDF wird geladen …'); };
       $('#origAnsehen').onclick = () => {
         if (!original) { toast('PDF wird geladen …'); return; }
@@ -1455,6 +1962,8 @@
       case 'einstellungen': return einstellungen();
       case 'sicherung': return sicherung();
       case 'hilfe': return hilfe();
+      case 'diagnose': return diagnose();
+      case 'scan': return scanSeite();
       case 'import': {
         if (!t[1]) return importStart();
         const r = S.rechnungen.find(x => x.id === t[1] && x.historisch);
@@ -1473,6 +1982,51 @@
     if (!(a && /^(INPUT|SELECT|TEXTAREA)$/.test(a.tagName)) && (window.scrollY || window.scrollX)) window.scrollTo(0, 0);
   }, 120));
 
+  // Beschreibung einer gespeicherten Änderung (für die Liste der Sicherungspunkte)
+  function anlassText(i) {
+    if (i.art === 'meta') return i.key === 'logo' ? 'Logo geändert' : 'Einstellungen geändert';
+    if (i.art === 'import') return 'Backup/Startdaten eingespielt';
+    if (i.art === 'wiederherstellung') return 'Sicherungspunkt wiederhergestellt';
+    const o = i.obj || {};
+    const loesch = i.art === 'loeschen';
+    switch (i.store) {
+      case 'kunden': return loesch ? 'Kunde gelöscht' : 'Kunde „' + (o.name || '') + '“';
+      case 'leistungen': return loesch ? 'Leistung gelöscht' : 'Leistung „' + (o.bezeichnung || '') + '“';
+      case 'angebote': return loesch ? 'Angebot gelöscht' : o.nr ? 'Angebot ' + o.nr : 'Angebotsentwurf';
+      case 'rechnungen': return loesch ? 'Rechnung/Entwurf gelöscht' : o.nr ? (o.historisch ? 'Importierte Rechnung ' : (o.art === 'storno' ? 'Stornorechnung ' : 'Rechnung ')) + o.nr : 'Rechnungsentwurf';
+      default: return 'Änderung';
+    }
+  }
+
+  // Veraltete Datenstände vermeiden: Hat ein anderes Fenster (z. B. ein zweiter Safari-Tab) Daten geändert,
+  // werden sie neu geladen – außer während einer noch nicht gespeicherten Eingabe.
+  const kanal = typeof BroadcastChannel !== 'undefined' ? new BroadcastChannel('derletal-daten') : null;
+  let eigeneRevision = 0;
+  async function aktualitaetPruefen() {
+    if (!S.einst) return;
+    let rev;
+    try { rev = await DB.meta('revision') || 0; } catch (e) { return; }
+    if (rev === S.meta.revision || rev === eigeneRevision) return;
+    if (aktiverSpeicher && aktiverSpeicher.offen) return;
+    if (document.querySelector('.modal')) return;
+    await laden();
+    neuerInhalt(); route();
+  }
+  DB.beobachten(async () => {
+    try { eigeneRevision = await DB.meta('revision') || 0; } catch (e) { /* ignorieren */ }
+    if (kanal) kanal.postMessage({ revision: eigeneRevision });
+  });
+  if (kanal) kanal.onmessage = () => aktualitaetPruefen();
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) aktualitaetPruefen(); });
+
+  // Startbildschirm: nur beim echten App-Start (statisch in index.html); bleibt etwa 1 s ab Seitenstart sichtbar,
+  // länger nur, solange tatsächlich geladen wird – keine künstliche Wartezeit danach
+  function startbildWeg() {
+    const s = document.getElementById('start');
+    if (!s || s.dataset.weg) return;
+    s.dataset.weg = '1';
+    setTimeout(() => { s.classList.add('aus'); setTimeout(() => s.remove(), 260); }, Math.max(0, 1000 - performance.now()));
+  }
   async function start() {
     $('#tabs').innerHTML = [['start', '#/', 'Start'], ['re', '#/rechnungen', 'Rechnungen'], ['ang', '#/angebote', 'Angebote'], ['kunden', '#/kunden', 'Kunden'], ['mehr', '#/mehr', 'Mehr']]
       .map(x => `<a href="${x[1]}" data-tab="${x[0]}">${svg(ICON[x[0]])}<span>${x[2]}</span></a>`).join('');
@@ -1480,12 +2034,22 @@
       await laden();
     } catch (e) {
       $('#inhalt').innerHTML = '<div class="karte"><p>Der lokale Speicher ist nicht verfügbar. Bitte die App nicht im privaten Safari-Modus öffnen.</p></div>';
+      startbildWeg();
       return;
     }
     if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
+    Sicherungen.start(anlassText);
     route();
+    startbildWeg();
     if ('serviceWorker' in navigator && location.protocol !== 'file:') navigator.serviceWorker.register('sw.js').catch(() => {});
   }
-  window.BelegeApp = { S, laden, route };   // für Tests
+  // Interne Schnittstelle (dienste.js): die App stellt ihre bestehenden Funktionen bereit; Freigaben werden hier bestätigt
+  if (window.Dienste) Dienste.verbinden({
+    S: () => S, laden, kundeVon, neuerBeleg, reInfo, rechnungVoll, angebotVoll, pdfDatei, pruefen,
+    festschreiben: async (typ, id) => { const ok = await festschreiben(typ, id); if (ok) route(); return ok; },
+    bestaetigen: (t, x, b) => bestaetigen(t, x, b)
+  });
+  // Direkter Zugriff auf den App-Zustand nur im Testmodus (automatische Tests), nicht im normalen Betrieb
+  try { if (localStorage.getItem('derletal-testmodus') === '1') window.BelegeApp = { S, laden, route }; } catch (e) { /* kein Testmodus */ }
   start();
 })();

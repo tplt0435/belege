@@ -1,15 +1,16 @@
 {
-  "name": "Angebote & Rechnungen",
-  "short_name": "Rechnungen",
+  "name": "Derletal – Angebote & Rechnungen",
+  "short_name": "Derletal",
   "lang": "de",
   "start_url": "./",
   "scope": "./",
   "display": "standalone",
-  "background_color": "#F4F6F5",
+  "background_color": "#FFFFFF",
   "theme_color": "#1F4E3D",
   "icons": [
+    { "src": "icons/icon-180.png", "sizes": "180x180", "type": "image/png" },
     { "src": "icons/icon-192.png", "sizes": "192x192", "type": "image/png" },
     { "src": "icons/icon-512.png", "sizes": "512x512", "type": "image/png" },
-    { "src": "icons/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+    { "src": "icons/icon-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
   ]
 }
