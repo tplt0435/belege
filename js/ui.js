@@ -199,10 +199,34 @@ export function Menue({ knopf, children, ausrichtung = 'rechts unten' }) {
     document.addEventListener('pointerdown', f); document.addEventListener('keydown', k);
     return () => { document.removeEventListener('pointerdown', f); document.removeEventListener('keydown', k); };
   }, [auf]);
+  // Lage beim Öffnen (vor dem Zeichnen) an den sichtbaren Bereich anpassen: nach links bzw. oben aufklappen, wenn der Platz fehlt
+  const einpassen = el => { if (el && !el.dataset.eingepasst) { el.dataset.eingepasst = '1'; menueEinpassen(el, el.parentElement); } };
   return html`<div class="menue-anker" ref=${ref}>
     ${knopf({ auf, umschalten: () => setAuf(!auf) })}
-    ${auf && html`<div class=${'menue ' + ausrichtung} role="menu" onClick=${() => setAuf(false)}>${children}</div>`}
+    ${auf && html`<div class=${'menue ' + ausrichtung} role="menu" ref=${einpassen} onClick=${() => setAuf(false)}>${children}</div>`}
   </div>`;
+}
+// Sichtbarer Bereich: der Inhaltsbereich (ohne Kopf- und Tab-Leiste), sonst das Fenster
+function sichtbereich() {
+  const r = { links: 0, oben: 0, rechts: document.documentElement.clientWidth, unten: window.innerHeight };
+  const inh = document.getElementById('inhalt');
+  if (inh) { const b = inh.getBoundingClientRect(); r.oben = Math.max(r.oben, b.top); r.unten = Math.min(r.unten, b.bottom); }
+  return r;
+}
+export function menueEinpassen(m, anker) {
+  const rand = parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--s-2')) || 8;
+  const v = sichtbereich(); const a = anker.getBoundingClientRect();
+  m.style.maxWidth = (v.rechts - v.links - 2 * rand) + 'px';
+  const w = m.offsetWidth, h = m.offsetHeight;
+  // waagerecht: bevorzugt bündig zur rechten (bzw. linken) Ankerkante, dann in den sichtbaren Bereich schieben
+  let links = m.classList.contains('rechts') ? a.right - w : a.left;
+  links = Math.min(Math.max(links, v.links + rand), v.rechts - rand - w);
+  m.style.left = (links - a.left) + 'px'; m.style.right = 'auto';
+  // senkrecht: unten aufklappen, wenn Platz ist – sonst oben (oder umgekehrt)
+  const abstand = parseFloat(getComputedStyle(m).getPropertyValue('--menue-abstand')) || 6;
+  const passtUnten = a.bottom + abstand + h <= v.unten - rand, passtOben = a.top - abstand - h >= v.oben + rand;
+  const oben = m.classList.contains('oben') ? (passtOben || !passtUnten) : (!passtUnten && passtOben);
+  m.classList.toggle('oben', oben); m.classList.toggle('unten', !oben);
 }
 
 /* ================= Toasts ================= */

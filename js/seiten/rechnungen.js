@@ -154,7 +154,7 @@ function RechnungDetail({ r, c }) {
             <dt>Fällig am</dt><dd class="num">${datum(v.faellig)}</dd>`}</dl>
           ${!storno && !r.storniertDurch && i.gesamt > 0 && html`<div class="balken ok" style="margin-top:var(--s-4)"><span style=${`width:${Math.min(100, i.bezahlt / i.gesamt * 100)}%`}></span></div>`}
         <//>
-        ${!storno && !r.storniertDurch && html`<${Karte} titel="Zahlungseingänge" aktionen=${i.offen > 0 && html`<button class="btn sm soft" onClick=${() => zahlungDialog(r, c)}><${Icon} n="plus" cls="klein" />Zahlung</button>`}>
+        ${!storno && !r.storniertDurch && html`<${Karte} titel="Zahlungseingänge">
           ${(r.zahlungen || []).length ? html`<ul class="zahlungen">${r.zahlungen.map(z => html`<li key=${z.id || z.datum}><div class="grow"><div class="medium num">${euro(z.betrag)}</div><div class="micro muted">${datum(z.datum)}${z.art ? ' · ' + z.art : ''}${z.notiz ? ' · ' + z.notiz : ''}</div></div>
             <button class="btn ghost icon-only sm" aria-label="Zahlung entfernen" onClick=${() => zahlungWeg(z)}><${Icon} n="trash-2" cls="klein" /></button></li>`)}</ul>` : html`<p class="small muted">Noch keine Zahlung erfasst.</p>`}
         <//>`}

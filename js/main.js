@@ -1,6 +1,6 @@
 // App-Rahmen: Seitenleiste (PC), Kopfzeile, Tab-Leiste (iPhone), Router, Start.
-import { html, render, Icon, useState, useEffect, useRoute, useStore, passt, geheZu, euro, initialen } from './kern.js';
-import { app, wendeThemeAn, setzeTheme, DialogRahmen, Toasts, Befehlspalette, Menue, toast, fehlerToast, dialog, schliesseDialog, allesSpeichern } from './ui.js';
+import { html, render, Icon, useState, useEffect, useRoute, useStore, passt, geheZu, euro, initialen, tageZwischen } from './kern.js';
+import { app, wendeThemeAn, setzeTheme, DialogRahmen, Toasts, Befehlspalette, Menue, toast, fehlerToast, allesSpeichern } from './ui.js';
 import { daten, starten as datenStarten, laden } from './zustand.js';
 import * as Sync from './sync.js';
 import * as Sicherung from './sicherung.js';
@@ -81,6 +81,22 @@ function SyncAnzeige({ kompakt }) {
     <span class=${'sync-icon' + (s.zustand === 'laeuft' ? ' dreht' : '')}><${Icon} n=${icon} cls="klein" /></span><span class="text">${text}</span></a>`;
 }
 
+/* ---------- Datensicherung (kleines Symbol neben der Abgleich-Anzeige) ---------- */
+const BACKUP_TAGE = 14, BACKUP_AENDERUNGEN = 30;
+export function backupHinweis(k, meta, s) {
+  const tage = meta.letztesBackup ? tageZwischen(meta.letztesBackup.slice(0, 10), globalThis.Logik.heute()) : null;
+  const faellig = !s.eingerichtet && !!(k.kunden.length || k.rechnungen.length) && (tage === null || tage >= BACKUP_TAGE || meta.aenderungen >= BACKUP_AENDERUNGEN);
+  const text = !faellig ? 'Datensicherung' : tage === null ? 'Datensicherung – noch keine externe Sicherung' : `Datensicherung – letztes Backup vor ${tage} Tagen, ${meta.aenderungen || 0} Änderungen seitdem`;
+  return { faellig, text };
+}
+function BackupKnopf() {
+  const s = useStore(Sync.status);
+  const { c: k, meta } = useStore(daten);
+  const b = backupHinweis(k, meta, s);
+  return html`<a class=${'btn ghost icon-only backup-knopf' + (b.faellig ? ' faellig' : '')} href="#/sicherung" aria-label=${b.text} title=${b.text}>
+    <${Icon} n="database-backup" />${b.faellig && html`<span class="punkt" aria-hidden="true"></span>`}</a>`;
+}
+
 function SpeicherAnzeige() {
   const { speichern } = useStore(app);
   const [sichtbar, setSichtbar] = useState(false);
@@ -123,6 +139,7 @@ function Kopfzeile({ meta }) {
     <span class="spacer"></span>
     <${SpeicherAnzeige} />
     <button class="suche-knopf" onClick=${() => app.set({ palette: true })}><${Icon} n="search" cls="klein" />Suchen …<span class="kbd">Strg K</span></button>
+    <${BackupKnopf} />
     <button class="btn ghost icon-only" aria-label=${dunkel ? 'Hell darstellen' : 'Dunkel darstellen'} title="Hell/Dunkel" onClick=${() => setzeTheme(dunkel ? 'hell' : 'dunkel')}><${Icon} n=${dunkel ? 'sun' : 'moon'} /></button>
     <${Menue} knopf=${({ umschalten }) => html`<button class="btn primary" onClick=${umschalten}><${Icon} n="plus" />Neu<${Icon} n="chevron-down" cls="klein" /></button>`}>
       ${NEU.map(([a, t, ic]) => html`<button onClick=${() => neu(a)}><${Icon} n=${ic} />${t}</button>`)}
@@ -137,20 +154,17 @@ function MobilKopf({ meta, gescrollt }) {
     <div class="titel truncate">${meta.titel}</div>
     <${SpeicherAnzeige} />
     <${SyncAnzeige} kompakt />
+    <${BackupKnopf} />
     <button class="btn ghost icon-only" aria-label="Suchen" onClick=${() => app.set({ palette: true })}><${Icon} n="search" /></button>
   </header>`;
 }
-function schnellerfassung() {
-  dialog({ titel: 'Neu erstellen', knoepfe: [],
-    inhalt: () => html`<div class="schnell-raster">${NEU.map(([a, t, ic]) => html`<button class="schnell" onClick=${() => { schliesseDialog(); neu(a); }}><span class="icon-box gross"><${Icon} n=${ic} /></span>${t}</button>`)}</div>` });
-}
 function TabLeiste({ basis, ueberfaellig }) {
   const tab = (pfad, text, icon, aktiv) => html`<a href=${'#/' + pfad} aria-current=${aktiv ? 'page' : undefined}><${Icon} n=${icon} />${text}</a>`;
-  const inMehr = !['', 'rechnungen', 'kunden'].includes(basis);
+  const inMehr = !['', 'rechnungen', 'angebote', 'kunden'].includes(basis);
   return html`<nav class="tabbar" aria-label="Hauptnavigation">
     ${tab('', 'Übersicht', 'house', basis === '')}
     <a href="#/rechnungen" aria-current=${basis === 'rechnungen' ? 'page' : undefined}><${Icon} n="receipt-euro" />Rechnungen${ueberfaellig > 0 && html`<span class="punkt" aria-label=${ueberfaellig + ' überfällig'}></span>`}</a>
-    <button class="plus" aria-label="Neu erstellen" onClick=${schnellerfassung}><${Icon} n="plus" /></button>
+    ${tab('angebote', 'Angebote', 'file-pen-line', basis === 'angebote')}
     ${tab('kunden', 'Kunden', 'users', basis === 'kunden')}
     ${tab('mehr', 'Mehr', 'ellipsis', inMehr)}
   </nav>`;

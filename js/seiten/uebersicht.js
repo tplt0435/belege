@@ -9,7 +9,6 @@ import { neu } from '../neu.js';
 
 const L = globalThis.Logik;
 const WT = ['Sonntag', 'Montag', 'Dienstag', 'Mittwoch', 'Donnerstag', 'Freitag', 'Samstag'];
-const BACKUP_TAGE = 14, BACKUP_AENDERUNGEN = 30;
 
 function Aufgabe({ ton, icon, titel, text, wert, aktion, href }) {
   return html`<li class="aufgabe">
@@ -35,8 +34,6 @@ export function Uebersicht() {
   const vorgemerkt = [...c.rechnungen, ...c.angebote].filter(b => !b.nr && b.festschreibenAngefordert);
   const fehlerFest = [...c.rechnungen, ...c.angebote].filter(b => !b.nr && b.festschreibenFehler);
   const angBald = c.angebote.filter(a => L.angebotStatus(a) === 'Offen' && a.gueltigBis).map(a => ({ a, tage: tageZwischen(heute, a.gueltigBis) })).filter(x => x.tage <= 7).sort((x, y) => x.tage - y.tage);
-  const tageSeitBackup = meta.letztesBackup ? tageZwischen(meta.letztesBackup.slice(0, 10), heute) : null;
-  const backupFaellig = !s.eingerichtet && (c.kunden.length || c.rechnungen.length) && (tageSeitBackup === null || tageSeitBackup >= BACKUP_TAGE || meta.aenderungen >= BACKUP_AENDERUNGEN);
   const mu = kz.monate.map((m, i) => ({ ...m, label: monat(i), lang: `${monatLang(i)} ${kz.j}`, zusatz: `${m.anzahl} Rechnung${m.anzahl === 1 ? '' : 'en'}`, vorlaeufig: i === d.getMonth() && L.jahr(heute) === kz.j }));
   const ku = c.einst.ku ? G.kuDaten(c, kz.j) : null;
 
@@ -61,10 +58,11 @@ export function Uebersicht() {
   return html`<div class="seite">
     <div class="seiten-kopf">
       <div class="titel"><span class="small muted">${WT[d.getDay()]}, ${d.getDate()}. ${monatLang(d.getMonth())} ${d.getFullYear()}</span><h1>${gruss}${c.einst.firma.inhaber ? ', ' + c.einst.firma.inhaber.split(' ')[0] : ''}</h1></div>
-      <div class="aktionen nur-desktop">
-        <button class="btn" onClick=${() => neu('ANG')}><${Icon} n="file-pen-line" />Neues Angebot</button>
-        <button class="btn primary" onClick=${() => neu('RE')}><${Icon} n="plus" />Neue Rechnung</button>
-      </div>
+    </div>
+
+    <div class="direkt" role="group" aria-label="Neu erstellen">
+      <button class="direkt-aktion primaer" onClick=${() => neu('RE')}><span class="direkt-icon"><${Icon} n="receipt-euro" /></span><span class="direkt-text"><b>Neue Rechnung</b><span>Entwurf anlegen</span></span><${Icon} n="chevron-right" cls="klein direkt-pfeil" /></button>
+      <button class="direkt-aktion" onClick=${() => neu('ANG')}><span class="direkt-icon"><${Icon} n="file-pen-line" /></span><span class="direkt-text"><b>Neues Angebot</b><span>Entwurf anlegen</span></span><${Icon} n="chevron-right" cls="klein direkt-pfeil" /></button>
     </div>
 
     <div class="stack eng" style="margin-bottom:var(--s-5)">
@@ -72,7 +70,6 @@ export function Uebersicht() {
       ${konflikte.length > 0 && html`<${Hinweis} ton="warn"><b>${konflikte.length} Abweichung${konflikte.length > 1 ? 'en' : ''} zwischen den Geräten.</b> Beide Fassungen sind gespeichert – bitte kurz prüfen. <a href="#/konflikte">Jetzt prüfen</a><//>`}
       ${vorgemerkt.length > 0 && html`<${Hinweis} ton="info" icon="hourglass"><b>${vorgemerkt.length} Beleg${vorgemerkt.length > 1 ? 'e' : ''} zum Festschreiben vorgemerkt.</b> Die Nummer wird beim nächsten Abgleich (sobald online) automatisch vergeben.<//>`}
       ${fehlerFest.map(b => html`<${Hinweis} ton="fehler" key=${b.id}><b>Festschreiben nicht möglich:</b> ${b.festschreibenFehler} <a href=${'#/' + (b.art ? 'rechnungen/' : 'angebote/') + b.id}>Beleg öffnen</a><//>`)}
-      ${backupFaellig ? html`<${Hinweis} ton="warn" icon="database-backup"><b>${tageSeitBackup === null ? 'Noch keine externe Sicherung.' : 'Sicherung empfohlen'}</b> ${tageSeitBackup === null ? 'Ohne Synchronisierung oder Backup-Datei sind die Daten nur auf diesem Gerät.' : `Letztes Backup vor ${tageSeitBackup} Tagen · ${meta.aenderungen} Änderungen seitdem.`} <a href="#/sicherung">Jetzt sichern</a><//>` : null}
       ${s.eingerichtet && s.zustand === 'fehler' && html`<${Hinweis} ton="fehler" icon="cloud-off"><b>Abgleich gestört:</b> ${s.fehler} – alle Änderungen bleiben auf diesem Gerät gespeichert. <a href="#/sync">Details</a><//>`}
     </div>
 

@@ -53,6 +53,7 @@ export async function entwurfLoeschen(typ, id) {
   const alt = await DB.hole(STORE[typ], id);
   if (!alt) return;
   if (alt.nr) throw new Error('Festgeschriebene Belege können nicht gelöscht werden.');
+  if (alt.festschreibenAngefordert) throw new Error('Der Entwurf ist zum Festschreiben vorgemerkt. Bitte zuerst die Vormerkung aufheben.');
   await DB.loesche(STORE[typ], id);
 }
 export async function neuerEntwurf(typ, vorlage) {

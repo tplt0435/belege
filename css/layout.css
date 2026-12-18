@@ -136,8 +136,6 @@ html.standalone { height: 100vh; }
   .tabbar a, .tabbar button { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px; color: var(--text-subtle); font-size: 10.5px; font-weight: var(--fw-medium); border: 0; background: none; text-decoration: none !important; position: relative; }
   .tabbar svg { width: 23px; height: 23px; stroke-width: 1.7; }
   .tabbar [aria-current="page"] { color: var(--primary); }
-  .tabbar .plus { align-self: center; justify-self: center; width: 46px; height: 46px; border-radius: 15px; background: var(--primary); color: var(--primary-fg); box-shadow: 0 4px 12px -2px color-mix(in srgb, var(--primary) 50%, transparent); }
-  .tabbar .plus svg { width: 24px; height: 24px; stroke-width: 2.2; }
   .tabbar .punkt { position: absolute; top: 6px; left: calc(50% + 7px); width: 8px; height: 8px; border-radius: 50%; background: var(--fehler); box-shadow: 0 0 0 2px var(--surface); }
   .seite { padding: var(--s-2) var(--s-4) var(--s-8); }
   .seiten-kopf { margin-bottom: var(--s-4); }

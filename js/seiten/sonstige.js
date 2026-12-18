@@ -19,9 +19,11 @@ export function Willkommen() {
   </div>`;
 }
 
+// Was die Tab-Leiste schon zeigt, steht nicht noch einmal unter „Mehr“
+const IN_TABLEISTE = ['', 'rechnungen', 'angebote', 'kunden'];
 export function Mehr({ nav }) {
   return html`<div class="seite">
-    <div class="stack">${nav.filter(g => g.gruppe !== 'Übersicht').map(g => html`<section key=${g.gruppe}><div class="caps" style="padding:0 var(--s-1) 8px">${g.gruppe}</div>
+    <div class="stack">${nav.map(g => ({ ...g, eintraege: g.eintraege.filter(e => !IN_TABLEISTE.includes(e.pfad)) })).filter(g => g.eintraege.length).map(g => html`<section key=${g.gruppe}><div class="caps" style="padding:0 var(--s-1) 8px">${g.gruppe}</div>
       <div class="karte liste">${g.eintraege.map(e => html`<a class="listzeile mehr-zeile" href=${'#/' + e.pfad} key=${e.pfad}>
         <span class="icon-box"><${Icon} n=${e.icon} /></span><span class="grow medium" style="color:var(--text)">${e.text}</span><${Icon} n="chevron-right" cls="klein subtle" /></a>`)}</div></section>`)}
     </div>
@@ -33,7 +35,7 @@ export function Hilfe() {
   return html`<div class="seite schmal">
     <${SeitenKopf} titel="Hilfe" untertitel="Kurz erklärt – alles Wichtige für den Alltag" />
     <div class="karte"><div class="karte-inhalt text-inhalt">
-      ${H('Rechnung schreiben', '„+“ bzw. „Neu → Rechnung“ → Kunde und Objekt wählen → Positionen aus dem Leistungskatalog übernehmen (Text, Einheit und Preis – bei hinterlegtem Kundenpreis dieser – werden eingetragen und bleiben änderbar) → „Festschreiben“. Erst dann wird die Rechnungsnummer vergeben. Danach „PDF“ → Teilen (WhatsApp, Mail, Dateien …) bzw. am PC herunterladen oder drucken.', 'Alles wird während der Eingabe automatisch gespeichert – oben erscheint „Gespeichert“.')}
+      ${H('Rechnung schreiben', '„Neue Rechnung“ auf der Übersicht (am PC auch „Neu → Rechnung“) → Kunde und Objekt wählen → Positionen aus dem Leistungskatalog übernehmen (Text, Einheit und Preis – bei hinterlegtem Kundenpreis dieser – werden eingetragen und bleiben änderbar) → „Festschreiben“. Erst dann wird die Rechnungsnummer vergeben. Danach „PDF“ → Teilen (WhatsApp, Mail, Dateien …) bzw. am PC herunterladen oder drucken.', 'Alles wird während der Eingabe automatisch gespeichert – oben erscheint „Gespeichert“.', 'Entwurf löschen: in der Liste „Rechnungen“ bzw. „Angebote“ den Entwurf nach links wischen und den Papierkorb antippen (am PC: Papierkorb in der Zeile) – oder im Entwurf ganz unten „Entwurf löschen“. Es folgt immer eine Rückfrage. Festgeschriebene Belege lassen sich nie löschen.')}
       ${H('Festschreiben und Rechnungsnummern', 'Nummern werden nur beim Festschreiben vergeben, fortlaufend und ohne Doppelvergabe (ab 2027 im Format RE2027-001). Jede vergebene Nummer wird zusätzlich in einem Nummernregister vermerkt, das auch nach einer Wiederherstellung erhalten bleibt. Mit eingerichteter Synchronisierung wird die Nummer mit der zentralen Ablage abgestimmt – iPhone und PC können also nie dieselbe Nummer vergeben. Ohne Internet wird der Beleg „vorgemerkt“ und beim nächsten Abgleich automatisch festgeschrieben.')}
       ${H('Fehler korrigieren', 'Festgeschriebene Belege sind unveränderlich. Bereits versendet → „Rechnung stornieren“ (Stornorechnung mit eigener Nummer) und neu erstellen. Noch nicht versendet und letzte vergebene Nummer → „Letzte Rechnung zurücknehmen“.')}
       ${H('Verträge (wiederkehrende Reinigung)', 'Unter „Verträge“ einen Vertrag mit Kunde, Objekt, Rhythmus (monatlich, vierteljährlich …), Abrechnungsart (nachträglich oder im Voraus) und Positionen anlegen. Ist ein Zeitraum fällig, erscheint er unter „Zu erledigen“ – ein Tipp legt die Rechnungsentwürfe an. Der Platzhalter [Monatsname] wird zum Leistungsmonat („November 2026“), [Monat] zu „11/2026“. Aus einem angenommenen Angebot mit regelmäßigen Leistungen kann direkt ein Vertrag angelegt werden.')}

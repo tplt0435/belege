@@ -1,6 +1,7 @@
 // Editor für Rechnungs- und Angebotsentwürfe (automatisches Speichern, Festschreiben mit Nummernvergabe)
 import { html, Icon, useState, useEffect, useRef, geheZu, euro, datum } from '../kern.js';
-import { Feld, Text, Bereich, Auswahl, Zahl, Schalter, Hinweis, Badge, StatusBadge, Menue, Karte, toast, fehlerToast, bestaetigen, hinweisDialog, useAutoSpeichern, allesSpeichern } from '../ui.js';
+import { Feld, Text, Bereich, Auswahl, Zahl, Schalter, Hinweis, Badge, StatusBadge, Karte, toast, fehlerToast, bestaetigen, hinweisDialog, useAutoSpeichern, allesSpeichern } from '../ui.js';
+import { entwurfLoeschenFragen } from './teile.js';
 import { useDaten, ctx } from '../zustand.js';
 import * as G from '../geschaeft.js';
 import * as A from '../aktionen.js';
@@ -56,10 +57,8 @@ export function BelegEditor({ typ, id }) {
   };
 
   const vorschau = () => { try { A.oeffnen(A.pdfDatei(typ, b)); } catch (e) { fehlerToast(e, 'Vorschau'); } };
-  const loeschen = async () => {
-    if (!await bestaetigen('Entwurf löschen?', 'Der Entwurf wird endgültig entfernt. Festgeschriebene Belege sind davon nie betroffen.', { ok: 'Löschen', gefahr: true })) return;
-    try { await A.entwurfLoeschen(typ, id); toast('Entwurf gelöscht'); geheZu(re ? 'rechnungen' : 'angebote', true); } catch (e) { fehlerToast(e); }
-  };
+  // Vor dem Löschen offene Eingaben speichern – sonst könnte das verzögerte Speichern den Entwurf wieder anlegen
+  const loeschen = async () => { if (await entwurfLoeschenFragen(typ, gespeichert || b, () => auto.jetzt())) geheZu(re ? 'rechnungen' : 'angebote', true); };
   const festschreiben = async () => {
     if (!await auto.jetzt()) return;
     const f = G.pruefen(ctx(), typ, bRef.current);
@@ -93,13 +92,10 @@ export function BelegEditor({ typ, id }) {
         <div class="row wrap"><h1 class="detail-titel">${re ? 'Rechnungsentwurf' : 'Angebotsentwurf'}</h1><${StatusBadge} s=${gesperrt ? 'Vorgemerkt' : 'Entwurf'} /></div>
         <div class="small muted">Wird automatisch gespeichert · Nummer wird erst beim Festschreiben vergeben${vertrag ? html` · aus Vertrag <a href=${'#/vertraege/' + vertrag.id}>${vertrag.nr}</a>` : ''}</div>
       </div>
-      <div class="aktionen row">
-        <button class="btn" onClick=${vorschau}><${Icon} n="eye" /><span class="nur-desktop">Vorschau</span></button>
+      <!-- Vorschau/Festschreiben: am PC oben, auf dem iPhone ausschließlich in der Leiste über der Navigation (kein Doppel) -->
+      <div class="aktionen row nur-desktop">
+        <button class="btn" onClick=${vorschau}><${Icon} n="eye" />Vorschau</button>
         ${!gesperrt && html`<button class="btn primary" disabled=${festLaeuft} onClick=${festschreiben}><${Icon} n="lock" />Festschreiben</button>`}
-        <${Menue} knopf=${({ umschalten }) => html`<button class="btn icon-only" aria-label="Weitere Aktionen" onClick=${umschalten}><${Icon} n="ellipsis" /></button>`}>
-          <button onClick=${vorschau}><${Icon} n="file-down" />PDF-Vorschau (Entwurf)</button>
-          <hr /><button class="danger" onClick=${loeschen}><${Icon} n="trash-2" />Entwurf löschen</button>
-        <//>
       </div>
     </div>
 
@@ -164,10 +160,14 @@ export function BelegEditor({ typ, id }) {
         <//>
         ${fehler.length > 0 ? html`<${Karte} titel="Vor dem Festschreiben"><ul class="pruefliste">${fehler.map(f => html`<li><${Icon} n="circle-alert" cls="klein" />${f}</li>`)}</ul><//>`
           : html`<${Hinweis} ton="ok">Vollständig – kann festgeschrieben werden.<//>`}
-        <div class="nur-desktop row"><button class="btn voll" onClick=${vorschau}><${Icon} n="eye" />PDF-Vorschau</button></div>
       </div>
     </div>
     </fieldset>
+
+    <div class="entwurf-loeschen">
+      <button class="btn danger" disabled=${gesperrt} onClick=${loeschen}><${Icon} n="trash-2" />Entwurf löschen</button>
+      ${gesperrt && html`<span class="small muted">Zum Festschreiben vorgemerkt – zum Löschen zuerst die Vormerkung aufheben.</span>`}
+    </div>
 
     <div class="aktionsleiste nur-mobil">
       <button class="btn" onClick=${vorschau}><${Icon} n="eye" />Vorschau</button>
@@ -180,7 +180,7 @@ export function Positionen({ typ, b, k, c, setze, posSetzen, leistungWaehlen, su
   const re = typ === 'RE';
   const leistungen = c.leistungen.filter(l => l.aktiv !== false);
   const ref = b.von || b.datum || L.heute();
-  return html`<${Karte} titel="Positionen" aktionen=${html`<button class="btn sm soft" onClick=${() => setze(a => ({ positionen: [...a.positionen, G.leerePos()] }))}><${Icon} n="plus" cls="klein" />Position</button>`}>
+  return html`<${Karte} titel="Positionen">
     <div class="posliste">
       ${b.positionen.map((p, i) => {
         const l = G.leistungVon(c, p.leistungId);

@@ -163,3 +163,26 @@
 .theme-karte.system .vorschau { background: linear-gradient(135deg, #F6F7F9 50%, #0D1015 50%); }
 .farb-raster { display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: var(--s-4); }
 .farbe span { display: block; height: 52px; border-radius: var(--r-md); border: 1px solid var(--border); margin-bottom: 6px; }
+
+/* ---- Übersicht: direkte Aktionen „Neue Rechnung“ / „Neues Angebot“ ---- */
+.direkt { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--s-4); margin-bottom: var(--s-4); }
+.direkt-aktion { display: flex; align-items: center; gap: var(--s-3); min-width: 0; padding: var(--s-4); text-align: left; color: var(--text);
+  background: var(--surface); border: 1px solid var(--border); border-radius: var(--r-lg); box-shadow: var(--shadow-xs); transition: background var(--dur-fast), border-color var(--dur-fast); }
+@media (hover: hover) { .direkt-aktion:hover { background: var(--surface-hover); } }
+.direkt-aktion:active { background: var(--surface-press); }
+.direkt-icon { display: inline-grid; place-items: center; flex: none; width: 40px; height: 40px; border-radius: var(--r-md); background: var(--primary-soft); color: var(--primary-soft-fg); }
+.direkt-aktion.primaer .direkt-icon { background: var(--primary); color: var(--primary-fg); }
+.direkt-text { display: flex; flex-direction: column; min-width: 0; flex: 1; }
+.direkt-text b { font-weight: var(--fw-semibold); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.direkt-text span { font-size: var(--fs-small); color: var(--text-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.direkt-pfeil { color: var(--text-subtle); flex: none; }
+@media (max-width: 767px) {
+  .direkt { gap: var(--s-2); margin-bottom: var(--s-3); }
+  .direkt-aktion { flex-direction: column; align-items: flex-start; gap: var(--s-2); padding: var(--s-3); }
+  .direkt-pfeil { display: none; }
+}
+
+/* ---- Entwurf: Löschen am Ende der Bearbeitung ---- */
+.entwurf-loeschen { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s-3); margin-top: var(--s-6); padding-top: var(--s-5); border-top: 1px solid var(--border); }
+.entwurf-loeschen .btn.danger { --_bd: var(--fehler-border); }
+@media (max-width: 767px) { .entwurf-loeschen { margin-bottom: var(--s-4); } .entwurf-loeschen .btn { width: 100%; } }

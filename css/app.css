@@ -21,6 +21,9 @@
 .sync.ton-fehler .sync-icon { color: var(--fehler); background: var(--fehler-bg); }
 .sync.ton-neutral .sync-icon { color: var(--text-muted); background: var(--surface-hover); }
 .sync.kompakt { padding: 6px; }
+/* Datensicherung: kleines Symbol neben der Abgleich-Anzeige; Punkt = Sicherung empfohlen */
+.backup-knopf { position: relative; }
+.backup-knopf .punkt { position: absolute; top: 9px; right: 9px; width: 8px; height: 8px; border-radius: 50%; background: var(--warn); box-shadow: 0 0 0 2px var(--bg); }
 .sync.kompakt .text { display: none; }
 .speicher-status { display: inline-flex; align-items: center; gap: 6px; font-size: var(--fs-small); color: var(--text-muted); white-space: nowrap; }
 .speicher-status.ok svg { color: var(--ok); }
