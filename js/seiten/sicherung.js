@@ -39,7 +39,7 @@ export function backupImportieren(nachher) {
     const ok = await bestaetigen(b.art === 'startdaten' ? 'Startdaten laden?' : 'Backup einspielen?', html`<div class="stack eng">
       <p>${S.anzahlText(a)}${b.dateien.length ? ' · ' + b.dateien.length + ' Dokumente' : ''}<br /><span class="small muted">${b.art === 'altbackup' ? 'Backup der bisherigen App' : b.art === 'startdaten' ? 'Startdaten (erste Übernahme)' : 'Derletal-Backup'} vom ${zeit(b.erstellt)}</span></p>
       ${vorhanden && html`<p><b>Alle aktuellen Daten werden durch das Backup ersetzt.</b> Vorher wird automatisch ein Sicherungspunkt angelegt.</p>`}
-      ${fehlen.length > 0 && html`<${Hinweis} ton="warn">Im Backup fehlen ${fehlen.length} festgeschriebene Belege: ${fehlen.slice(0, 8).join(', ')}${fehlen.length > 8 ? ' …' : ''}. Ihre Nummern werden trotzdem nie erneut vergeben.<//>`}
+      ${fehlen.length > 0 && html`<${Hinweis} ton="warn">Im Backup fehlen ${fehlen.length} festgeschriebene Belege: ${fehlen.slice(0, 8).join(', ')}${fehlen.length > 8 ? ' …' : ''}. Ihre Nummern werden trotzdem nie erneut vergeben.${Sync.aktiv() ? ' Da der Abgleich eingerichtet ist, werden sie beim nächsten Abgleich aus der zentralen Ablage zurückgeholt.' : ''}<//>`}
       ${Sync.aktiv() && vorhanden && html`<${Hinweis} ton="info">Die Synchronisierung ist aktiv: Der eingespielte Stand wird anschließend auch auf Ihre anderen Geräte übertragen.<//>`}
     </div>`, { ok: vorhanden ? 'Ersetzen' : 'Einspielen', gefahr: vorhanden, eingabe: vorhanden ? { label: 'Zur Bestätigung ERSETZEN eingeben', erwartet: 'ERSETZEN' } : null });
     if (!ok) return;
@@ -108,7 +108,7 @@ export function SicherungSeite() {
     const fehlen = await S.fehlendeBelege(S.punktStand(r));
     const ok = await bestaetigen('Sicherungspunkt wiederherstellen?', html`<div class="stack eng"><p>Stand vom <b>${zeit(r.erstellt)}</b><br /><span class="small muted">${S.anzahlText(r.anzahl)}</span></p>
       <p class="small">Der aktuelle Stand wird vorher als Sicherungspunkt gespeichert und kann ebenfalls wiederhergestellt werden.</p>
-      ${fehlen.length > 0 && html`<${Hinweis} ton="warn">Diese festgeschriebenen Belege sind im Sicherungspunkt nicht enthalten und würden entfernt: ${fehlen.join(', ')}. Ihre Nummern werden nie erneut vergeben.<//>`}
+      ${fehlen.length > 0 && html`<${Hinweis} ton="warn">Diese festgeschriebenen Belege sind im Sicherungspunkt nicht enthalten und würden entfernt: ${fehlen.join(', ')}. Ihre Nummern werden nie erneut vergeben.${Sync.aktiv() ? ' Da der Abgleich eingerichtet ist, werden sie beim nächsten Abgleich aus der zentralen Ablage zurückgeholt.' : ''}<//>`}
       ${Sync.aktiv() && html`<${Hinweis}>Der wiederhergestellte Stand wird auch auf Ihre anderen Geräte übertragen.<//>`}</div>`,
       { ok: 'Wiederherstellen', gefahr: true, eingabe: fehlen.length ? { label: 'Zur Bestätigung WIEDERHERSTELLEN eingeben', erwartet: 'WIEDERHERSTELLEN' } : null });
     if (!ok) return;

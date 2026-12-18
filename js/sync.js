@@ -271,7 +271,13 @@ export async function versionLesen(sha) {
 export async function versionWiederherstellen(sha) {
   const alt = (await versionLesen(sha)).stand;
   return vorgang(st => {
-    for (const s of DB.DATEN) st[s] = klon(alt[s] || {});
+    for (const s of DB.DATEN) {
+      const jetzt = st[s] || {};
+      st[s] = klon(alt[s] || {});
+      // festgeschriebene Belege, die es in der früheren Version noch nicht gab, bleiben erhalten
+      if (s === 'rechnungen' || s === 'angebote')
+        for (const [id, b] of Object.entries(jetzt)) if (b && b.nr && !b.historisch && !st[s][id]) st[s][id] = klon(b);
+    }
     st.meta = st.meta || {};
     const alteMeta = alt.meta || {};
     if (alteMeta.einstellungen) st.meta.einstellungen = klon(alteMeta.einstellungen);

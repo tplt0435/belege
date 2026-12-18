@@ -8,7 +8,8 @@
 //    wird im Konflikt gespeichert (nichts geht verloren, der Inhaber entscheidet).
 //  • Gelöscht auf einer Seite, geändert auf der anderen → der geänderte Datensatz bleibt erhalten (Konflikt-Hinweis).
 //  • Listen mit IDs (Zahlungen, Objekte, Ansprechpartner) werden elementweise zusammengeführt.
-//  • Festgeschriebene Belege bleiben inhaltlich unverändert (nur Zahlungen, Status usw. dürfen sich ändern).
+//  • Festgeschriebene Belege bleiben inhaltlich unverändert (nur Zahlungen, Status usw. dürfen sich ändern)
+//    und werden durch den Abgleich nie gelöscht.
 
 export const DATEN = ['kunden', 'leistungen', 'angebote', 'rechnungen', 'vertraege'];
 const BELEG_ERLAUBT = new Set(['zahlungen', 'storniertDurch', 'status', 'geaendert', 'dateiId', 'dateiName', 'erinnerung', 'notizIntern', 'versendet']);
@@ -75,6 +76,13 @@ export function datensatz3(store, basis, lokal, fern, konflikte) {
     erg = klon(lokal === undefined ? fern : lokal);
     k.push({ pfad: [], art: 'loeschen', lokal: klon(lokal), fern: klon(fern), basis: klon(basis) });
   } else erg = wert3(basis, lokal, fern, [], k);
+
+  // Festgeschriebene Belege (mit Nummer, nicht nachträglich erfasst) werden durch den Abgleich nie gelöscht:
+  // fehlt ein solcher Beleg auf einer Seite (z. B. nach Einspielen eines älteren Stands), bleibt er erhalten.
+  if (erg === undefined && (store === 'rechnungen' || store === 'angebote')) {
+    const fest = [fern, lokal, basis].find(x => x && x.nr && !x.historisch);
+    if (fest) { erg = klon(fest); k.push({ pfad: [], art: 'erhalten', lokal: klon(lokal), fern: klon(fern), basis: klon(basis) }); }
+  }
 
   if ((store === 'rechnungen' || store === 'angebote') && erg) {
     // Welche Seite hat die verbindliche (festgeschriebene) Fassung?

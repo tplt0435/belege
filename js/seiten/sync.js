@@ -106,7 +106,8 @@ function Verlauf() {
     try { alt = await Sync.versionLesen(v.sha); } catch (e) { fehlerToast(e); return; }
     const n = s => Object.keys(alt.stand[s] || {}).length;
     const ok = await bestaetigen('Version wiederherstellen?', html`<div class="stack eng"><p>Stand vom <b>${zeit(alt.zeit || v.zeit)}</b>${alt.geraet ? ' (' + alt.geraet + ')' : ''}: ${n('kunden')} Kunden, ${Object.values(alt.stand.rechnungen || {}).filter(r => r.nr).length} Rechnungen, ${n('angebote')} Angebote.</p>
-      <p class="small">Dieser Stand wird als neue Version gespeichert und auf alle Geräte übertragen. Der heutige Stand bleibt im Verlauf erhalten und kann ebenfalls wiederhergestellt werden. Vergebene Rechnungsnummern werden nie erneut vergeben.</p></div>`,
+      <p class="small">Dieser Stand wird als neue Version gespeichert und auf alle Geräte übertragen. Der heutige Stand bleibt im Verlauf erhalten und kann ebenfalls wiederhergestellt werden. Vergebene Rechnungsnummern werden nie erneut vergeben.</p>
+      <p class="small"><b>Festgeschriebene Rechnungen und Angebote, die nach diesem Stand ausgestellt wurden, bleiben erhalten.</b></p></div>`,
       { ok: 'Wiederherstellen', gefahr: true, eingabe: { label: 'Zur Bestätigung WIEDERHERSTELLEN eingeben', erwartet: 'WIEDERHERSTELLEN' } });
     if (!ok) return;
     try { await jetztSichern('Vor Wiederherstellung einer Version'); await Sync.versionWiederherstellen(v.sha); await laden(); toast('Version wiederhergestellt'); laden2(); } catch (e) { fehlerToast(e); }
@@ -227,6 +228,7 @@ export function KonflikteSeite() {
       titel=${`${STORE_TEXT[k.store] || k.store}: ${satzName(k) || ''}`} untertitel=${`${zeit(k.zeit)} · dieses Gerät (${k.geraet}) vs. ${k.fernGeraet || 'anderes Gerät'}`}>
       <div class="stack">
         ${k.art === 'festgeschrieben' ? html`<p class="small">Der Beleg wurde auf dem anderen Gerät <b>festgeschrieben</b>, während er hier noch als Entwurf geändert wurde. Der festgeschriebene Stand gilt. Ihre Änderungen können als neuer Entwurf übernommen werden.</p>`
+          : k.art === 'erhalten' ? html`<p class="small">Dieser <b>festgeschriebene</b> Beleg fehlte auf einem Gerät (z. B. nach dem Einspielen eines älteren Stands). Ausgestellte Belege werden nie durch den Abgleich gelöscht – er wurde <b>erhalten</b>. Bitte kurz prüfen.</p>`
           : k.art === 'loeschen' ? html`<p class="small">Der Datensatz wurde auf einem Gerät gelöscht und auf dem anderen geändert. Er wurde zur Sicherheit <b>behalten</b>.</p>`
           : html`<div class="tabelle-wrap"><table class="tabelle kompakt"><thead><tr><th>Feld</th><th>Jetzt gültig</th><th>Ihre Fassung</th></tr></thead>
             <tbody>${k.felder.map(f => html`<tr><td class="muted">${pfadText(f.pfad)}</td><td>${wertText(f.fern)}</td><td>${wertText(f.lokal)}</td></tr>`)}</tbody></table></div>`}
