@@ -1,0 +1,144 @@
+/* =====================================================================
+   App-Rahmen: Seitenleiste (Desktop), Kopfzeile, Inhalt, Tab-Leiste (Mobil)
+   Prinzip aus v1.0 übernommen: genau EIN scrollender Bereich (#inhalt),
+   Rahmen fest, Safe-Areas berücksichtigt.
+   ===================================================================== */
+
+.shell {
+  position: fixed; inset: 0;
+  display: grid;
+  grid-template-columns: var(--sidebar-w) minmax(0, 1fr);
+  background: var(--bg);
+}
+
+/* Installierte Home-Bildschirm-App (iOS): iOS startet die App teils mit einem um die obere Sicherheitszone zu
+   kurzen Darstellungsbereich (iPhone 15: 793 statt 852 pt) – unten bleibt ein leerer Streifen, die Navigation
+   sitzt zu hoch. Ist das Wurzelelement 100vh hoch, nutzt iOS den ganzen Bildschirm; der fixierte Rahmen (.shell)
+   folgt automatisch. Nur das Wurzelelement, nie der Rahmen selbst. Im Safari-Tab gilt die Regel nicht.
+   (Bereits in v1 so gelöst, Commit 74a25a4; beim Neuaufbau des Layouts nicht übernommen worden.) */
+@media (display-mode: standalone), (display-mode: fullscreen) { html { height: 100vh; } }
+html.standalone { height: 100vh; }
+
+/* ---- Seitenleiste -------------------------------------------------- */
+.sidebar {
+  display: flex; flex-direction: column; min-height: 0;
+  background: var(--sidebar);
+  border-right: 1px solid var(--border);
+  padding: var(--s-3) var(--s-3) var(--s-3);
+}
+.sidebar .marke { display: flex; align-items: center; gap: var(--s-2); height: 44px; padding: 0 var(--s-2); margin-bottom: var(--s-2); }
+.sidebar .marke img { height: 30px; width: auto; display: block; }
+[data-theme="dark"] .sidebar .marke img { filter: brightness(1.15) saturate(1.05); background: #fff; border-radius: 6px; padding: 3px 6px; height: 32px; }
+.sidebar .marke-kurz { display: none; }
+.sidebar nav { flex: 1; overflow-y: auto; display: flex; flex-direction: column; gap: 2px; margin: 0 calc(-1 * var(--s-1)); padding: 0 var(--s-1); scrollbar-width: thin; }
+.nav-gruppe { margin-top: var(--s-4); padding: 0 var(--s-2) 6px; }
+.nav-gruppe:first-child { margin-top: 0; }
+.nav-link {
+  display: flex; align-items: center; gap: 10px; height: 34px; padding: 0 var(--s-2);
+  border-radius: var(--r-md); color: var(--text-muted); font-weight: var(--fw-medium);
+  text-decoration: none !important; position: relative;
+  transition: background var(--dur-fast), color var(--dur-fast);
+}
+.nav-link svg { color: var(--text-subtle); transition: color var(--dur-fast); }
+.nav-link:hover { background: var(--surface-hover); color: var(--text); }
+.nav-link:hover svg { color: var(--text-muted); }
+.nav-link[aria-current="page"] { background: var(--surface); color: var(--text); box-shadow: var(--shadow-sm); }
+[data-theme="dark"] .nav-link[aria-current="page"] { background: var(--surface-hover); }
+.nav-link[aria-current="page"] svg { color: var(--primary); }
+.nav-link .zaehler { margin-left: auto; font-size: 11px; font-weight: var(--fw-semibold); min-width: 20px; height: 18px; padding: 0 6px; border-radius: var(--r-full); display: grid; place-items: center; background: var(--fehler-bg); color: var(--fehler); }
+.nav-link .geplant-tag { margin-left: auto; font-size: 10.5px; color: var(--text-subtle); font-weight: var(--fw-medium); }
+.nav-link.spaeter { opacity: .78; }
+
+.sidebar-fuss { border-top: 1px solid var(--border); margin-top: var(--s-3); padding-top: var(--s-3); display: flex; flex-direction: column; gap: var(--s-2); }
+.sync { display: flex; align-items: center; gap: var(--s-2); padding: 6px var(--s-2); border-radius: var(--r-md); font-size: var(--fs-small); color: var(--text-muted); }
+.sync .punkt { width: 8px; height: 8px; border-radius: 50%; background: var(--ok); box-shadow: 0 0 0 3px var(--ok-bg); flex: none; }
+.benutzer { display: flex; align-items: center; gap: var(--s-2); padding: 6px var(--s-2); border-radius: var(--r-md); border: 0; background: none; width: 100%; text-align: left; }
+.benutzer:hover { background: var(--surface-hover); }
+
+/* ---- Hauptbereich -------------------------------------------------- */
+.haupt { display: flex; flex-direction: column; min-width: 0; min-height: 0; }
+.topbar {
+  flex: none; height: var(--topbar-h);
+  display: flex; align-items: center; gap: var(--s-3);
+  padding: 0 var(--s-6);
+  border-bottom: 1px solid var(--border);
+  background: color-mix(in srgb, var(--bg) 88%, transparent);
+  backdrop-filter: saturate(1.4) blur(10px); -webkit-backdrop-filter: saturate(1.4) blur(10px);
+}
+.brotkrumen { display: flex; align-items: center; gap: 6px; color: var(--text-muted); font-size: var(--fs-small); min-width: 0; }
+.brotkrumen a { color: var(--text-muted); }
+.brotkrumen .aktuell { color: var(--text); font-weight: var(--fw-medium); }
+.suche-knopf { white-space: nowrap; overflow: hidden; display: flex; align-items: center; gap: var(--s-2); width: 300px; height: 34px; padding: 0 6px 0 10px; border: 1px solid var(--border); border-radius: var(--r-md); background: var(--surface); color: var(--text-subtle); font-size: var(--fs-small); box-shadow: var(--shadow-xs); }
+.suche-knopf:hover { border-color: var(--border-strong); }
+.suche-knopf .kbd { margin-left: auto; }
+.prototyp-hinweis { display: inline-flex; align-items: center; gap: 6px; height: 24px; padding: 0 10px; border-radius: var(--r-full); background: var(--warn-bg); color: var(--warn); border: 1px solid var(--warn-border); font-size: 12px; font-weight: var(--fw-medium); white-space: nowrap; }
+
+#inhalt { flex: 1 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain; -webkit-overflow-scrolling: touch; scroll-padding-top: var(--s-4); }
+.seite { max-width: var(--content-max); margin: 0 auto; padding: var(--s-6) var(--s-8) var(--s-12); animation: seiteRein var(--dur-slow) var(--ease); }
+.seite.schmal { max-width: 880px; }
+@keyframes seiteRein { from { opacity: 0; transform: translateY(4px); } }
+.seiten-kopf { display: flex; align-items: flex-end; gap: var(--s-4); margin-bottom: var(--s-6); flex-wrap: wrap; }
+.seiten-kopf .titel { flex: 1; min-width: 220px; display: flex; flex-direction: column; gap: 4px; }
+.seiten-kopf .aktionen { display: flex; gap: var(--s-2); flex-wrap: wrap; }
+
+/* ---- Tab-Leiste & Mobilkopf (nur Mobil) --------------------------- */
+.mobilkopf, .tabbar { display: none; }
+
+/* ---- Tablet: kompakte Seitenleiste -------------------------------- */
+@media (min-width: 768px) and (max-width: 1199px) {
+  .shell { grid-template-columns: var(--sidebar-w-kompakt) minmax(0, 1fr); }
+  .sidebar { padding: var(--s-3) 10px; align-items: stretch; }
+  .sidebar .marke img { display: none; }
+  .sidebar .marke-kurz { display: grid; width: 40px; height: 40px; border-radius: var(--r-md); background: var(--surface); place-items: center; box-shadow: var(--shadow-sm); }
+  .sidebar .marke-kurz img { height: 26px; width: 26px; object-fit: contain; display: block !important; }
+  .sidebar .marke { justify-content: center; padding: 0; }
+  .nav-gruppe { font-size: 0; padding: 0; height: 1px; background: var(--border); margin: var(--s-3) 8px; }
+  .nav-gruppe:first-child { display: none; }
+  .nav-link { justify-content: center; padding: 0; height: 40px; }
+  .nav-link .text, .nav-link .geplant-tag { display: none; }
+  .nav-link .zaehler { position: absolute; top: 2px; right: 2px; min-width: 16px; height: 16px; font-size: 10px; padding: 0 4px; }
+  .sync .text, .benutzer .text { display: none; }
+  .sync, .benutzer { justify-content: center; }
+  .suche-knopf { width: 190px; }
+  .suche-knopf .kbd, .prototyp-hinweis .lang { display: none; }
+  .seite { padding: var(--s-5) var(--s-6) var(--s-10); }
+}
+
+/* ---- Mobil --------------------------------------------------------- */
+@media (max-width: 767px) {
+  .shell { grid-template-columns: minmax(0, 1fr); }
+  .sidebar, .topbar { display: none; }
+  .haupt { height: 100%; }
+  .mobilkopf {
+    display: flex; flex: none; align-items: center; gap: var(--s-2);
+    min-height: calc(52px + env(safe-area-inset-top));
+    padding: env(safe-area-inset-top) var(--s-2) 0 var(--s-4);
+    background: color-mix(in srgb, var(--bg) 90%, transparent);
+    backdrop-filter: saturate(1.4) blur(12px); -webkit-backdrop-filter: saturate(1.4) blur(12px);
+    border-bottom: 1px solid transparent;
+    transition: border-color var(--dur);
+  }
+  .mobilkopf.gescrollt { border-bottom-color: var(--border); }
+  .mobilkopf .titel { flex: 1; min-width: 0; font-size: 17px; font-weight: var(--fw-semibold); }
+  .mobilkopf .zurueck { margin-left: -8px; color: var(--primary); }
+  .mobilkopf .btn.ghost { color: var(--text); }
+  .tabbar {
+    display: grid; flex: none; grid-template-columns: repeat(5, 1fr);
+    height: calc(var(--tabbar-h) + env(safe-area-inset-bottom));
+    padding-bottom: env(safe-area-inset-bottom);
+    background: color-mix(in srgb, var(--surface) 92%, transparent);
+    backdrop-filter: saturate(1.6) blur(16px); -webkit-backdrop-filter: saturate(1.6) blur(16px);
+    border-top: 1px solid var(--border);
+  }
+  .tabbar a, .tabbar button { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px; color: var(--text-subtle); font-size: 10.5px; font-weight: var(--fw-medium); border: 0; background: none; text-decoration: none !important; position: relative; }
+  .tabbar svg { width: 23px; height: 23px; stroke-width: 1.7; }
+  .tabbar [aria-current="page"] { color: var(--primary); }
+  .tabbar .plus { align-self: center; justify-self: center; width: 46px; height: 46px; border-radius: 15px; background: var(--primary); color: var(--primary-fg); box-shadow: 0 4px 12px -2px color-mix(in srgb, var(--primary) 50%, transparent); }
+  .tabbar .plus svg { width: 24px; height: 24px; stroke-width: 2.2; }
+  .tabbar .punkt { position: absolute; top: 6px; left: calc(50% + 7px); width: 8px; height: 8px; border-radius: 50%; background: var(--fehler); box-shadow: 0 0 0 2px var(--surface); }
+  .seite { padding: var(--s-2) var(--s-4) var(--s-8); }
+  .seiten-kopf { margin-bottom: var(--s-4); }
+  .seiten-kopf .titel h1 { display: none; }
+  .seiten-kopf .titel { min-width: 0; }
+  .prototyp-hinweis { height: 22px; font-size: 11px; padding: 0 8px; }
+}
