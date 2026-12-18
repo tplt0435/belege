@@ -1,0 +1,188 @@
+/* =====================================================================
+   App-Rahmen: Seitenleiste (Desktop), Kopfzeile, Inhalt, Tab-Leiste (Mobil)
+   Prinzip aus v1.0 übernommen: genau EIN scrollender Bereich (#inhalt),
+   Rahmen fest, Safe-Areas berücksichtigt.
+   ===================================================================== */
+
+.shell {
+  position: fixed; inset: 0;
+  display: grid;
+  grid-template-columns: var(--sidebar-w) minmax(0, 1fr);
+  background: var(--bg);
+}
+
+/* Installierte Home-Bildschirm-App (iOS): iOS startet die App teils mit einem um die obere Sicherheitszone zu
+   kurzen Darstellungsbereich (iPhone 15: 793 statt 852 pt) – unten bleibt ein leerer Streifen, die Navigation
+   sitzt zu hoch. Das Wurzelelement ist daher 100vh (= ganzer Bildschirm) hoch. Im Safari-Tab gilt die Regel nicht.
+   (Bereits in v1 so gelöst, Commit 74a25a4; beim Neuaufbau des Layouts nicht übernommen worden.)
+   Wichtig (Messung iPhone 15, 18.12.2026): Das App-Fenster beginnt UNTER der Statusleiste (Statusleiste „default“,
+   Safe-Area oben 0) und ist 793 pt hoch = sichtbare Fläche bis zum Bildschirmrand. 100vh meldet iOS dagegen mit
+   852 (ganzer Bildschirm). Der Rahmen (.shell) darf daher NICHT auf 100vh verlängert werden – er richtet sich am
+   Fenster aus (inset: 0); sonst rutscht die Navigation 59 pt unter den Bildschirmrand. */
+@media (display-mode: standalone), (display-mode: fullscreen) { html { height: 100vh; } }
+html.standalone { height: 100vh; }
+
+/* ---- Seitenleiste -------------------------------------------------- */
+.sidebar {
+  display: flex; flex-direction: column; min-height: 0;
+  background: var(--sidebar);
+  border-right: 1px solid var(--border);
+  padding: var(--s-3) var(--s-3) var(--s-3);
+}
+.sidebar .marke { display: flex; align-items: center; gap: var(--s-2); height: 44px; padding: 0 var(--s-2); margin-bottom: var(--s-2); }
+.sidebar .marke img.marke-lang { height: 34px; width: auto; display: block; }
+.sidebar .marke-kurz { display: none; }
+.sidebar nav { flex: 1; overflow-y: auto; display: flex; flex-direction: column; gap: 2px; margin: 0 calc(-1 * var(--s-1)); padding: 0 var(--s-1); scrollbar-width: thin; }
+.nav-gruppe { margin-top: var(--s-4); padding: 0 var(--s-2) 6px; }
+.nav-gruppe:first-child { margin-top: 0; }
+.nav-link {
+  display: flex; align-items: center; gap: 10px; height: 34px; padding: 0 var(--s-2);
+  border-radius: 10px; color: var(--text-muted); font-weight: var(--fw-medium);
+  text-decoration: none !important; position: relative;
+  transition: background var(--dur-fast), color var(--dur-fast), transform var(--dur-zurueck) var(--ease-zurueck);
+}
+.nav-link svg { color: var(--text-subtle); transition: color var(--dur-fast); }
+.nav-link:hover { background: var(--surface-hover); color: var(--text); }
+.nav-link:hover svg { color: var(--text-muted); }
+/* Desktop: aktive Seite als ruhige, leicht erhabene Glas-Kapsel (Lichtkante oben, weiche Tiefe) statt harter Rahmen */
+.nav-link[aria-current="page"] { background: var(--glas-bg-stark); color: var(--text); box-shadow: 0 1px 2px rgba(16, 24, 40, .06), 0 4px 12px -6px rgba(16, 24, 40, .14), inset 0 1px 0 var(--glas-rand), inset 0 0 0 1px var(--glas-kante); }
+[data-theme="dark"] .nav-link[aria-current="page"] { background: color-mix(in srgb, var(--surface-hover) 85%, transparent); box-shadow: 0 4px 12px -6px rgba(0, 0, 0, .5), inset 0 1px 0 var(--glas-rand), inset 0 0 0 1px var(--glas-kante); }
+.nav-link:active { transform: scale(.97); transition-duration: var(--dur-druck); }
+.nav-link[aria-current="page"] svg { color: var(--primary); }
+.nav-link .zaehler { margin-left: auto; font-size: 11px; font-weight: var(--fw-semibold); min-width: 20px; height: 18px; padding: 0 6px; border-radius: var(--r-full); display: grid; place-items: center; background: var(--fehler-bg); color: var(--fehler); }
+.nav-link .geplant-tag { margin-left: auto; font-size: 10.5px; color: var(--text-subtle); font-weight: var(--fw-medium); }
+.nav-link.spaeter { opacity: .78; }
+
+.sidebar-fuss { border-top: 1px solid var(--border); margin-top: var(--s-3); padding-top: var(--s-3); display: flex; flex-direction: column; gap: var(--s-2); }
+.sync { display: flex; align-items: center; gap: var(--s-2); padding: 6px var(--s-2); border-radius: var(--r-md); font-size: var(--fs-small); color: var(--text-muted); }
+.sync .punkt { width: 8px; height: 8px; border-radius: 50%; background: var(--ok); box-shadow: 0 0 0 3px var(--ok-bg); flex: none; }
+.benutzer { display: flex; align-items: center; gap: var(--s-2); padding: 6px var(--s-2); border-radius: var(--r-md); border: 0; background: none; width: 100%; text-align: left; }
+.benutzer:hover { background: var(--surface-hover); }
+
+/* ---- Hauptbereich -------------------------------------------------- */
+.haupt { display: flex; flex-direction: column; min-width: 0; min-height: 0; }
+.topbar {
+  flex: none; height: var(--topbar-h);
+  display: flex; align-items: center; gap: var(--s-3);
+  padding: 0 var(--s-6);
+  border-bottom: 1px solid var(--border);
+  background: color-mix(in srgb, var(--bg) 88%, transparent);
+  backdrop-filter: saturate(1.4) blur(10px); -webkit-backdrop-filter: saturate(1.4) blur(10px);
+}
+.brotkrumen { display: flex; align-items: center; gap: 6px; color: var(--text-muted); font-size: var(--fs-small); min-width: 0; }
+.brotkrumen a { color: var(--text-muted); }
+.brotkrumen .aktuell { color: var(--text); font-weight: var(--fw-medium); }
+.suche-knopf { white-space: nowrap; overflow: hidden; display: flex; align-items: center; gap: var(--s-2); width: 300px; height: 34px; padding: 0 6px 0 10px; border: 1px solid var(--border); border-radius: var(--r-md); background: var(--surface); color: var(--text-subtle); font-size: var(--fs-small); box-shadow: var(--shadow-xs); }
+.suche-knopf:hover { border-color: var(--border-strong); }
+.suche-knopf .kbd { margin-left: auto; }
+.prototyp-hinweis { display: inline-flex; align-items: center; gap: 6px; height: 24px; padding: 0 10px; border-radius: var(--r-full); background: var(--warn-bg); color: var(--warn); border: 1px solid var(--warn-border); font-size: 12px; font-weight: var(--fw-medium); white-space: nowrap; }
+
+#inhalt { flex: 1 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain; -webkit-overflow-scrolling: touch; scroll-padding-top: var(--s-4); }
+.seite { max-width: var(--content-max); margin: 0 auto; padding: var(--s-6) var(--s-8) var(--s-12); animation: seiteRein var(--dur-slow) var(--ease); }
+.seite.schmal { max-width: 880px; }
+@keyframes seiteRein { from { opacity: 0; transform: translateY(4px); } }
+.seiten-kopf { display: flex; align-items: flex-end; gap: var(--s-4); margin-bottom: var(--s-6); flex-wrap: wrap; }
+.seiten-kopf .titel { flex: 1; min-width: 220px; display: flex; flex-direction: column; gap: 4px; }
+.seiten-kopf .aktionen { display: flex; gap: var(--s-2); flex-wrap: wrap; }
+
+/* ---- Tab-Leiste & Mobilkopf (nur Mobil) --------------------------- */
+.mobilkopf, .tabbar { display: none; }
+
+/* ---- Tablet: kompakte Seitenleiste -------------------------------- */
+@media (min-width: 768px) and (max-width: 1199px) {
+  .shell { grid-template-columns: var(--sidebar-w-kompakt) minmax(0, 1fr); }
+  .sidebar { padding: var(--s-3) 10px; align-items: stretch; }
+  .sidebar .marke img.marke-lang { display: none; }
+  .sidebar .marke-kurz { display: grid; width: 40px; height: 40px; border-radius: var(--r-md); background: var(--surface); place-items: center; box-shadow: var(--shadow-sm); }
+  .sidebar .marke-kurz img { height: 28px; width: 28px; object-fit: contain; display: block; }
+  .sidebar .marke { justify-content: center; padding: 0; }
+  .nav-gruppe { font-size: 0; padding: 0; height: 1px; background: var(--border); margin: var(--s-3) 8px; }
+  .nav-gruppe:first-child { display: none; }
+  .nav-link { justify-content: center; padding: 0; height: 40px; }
+  .nav-link .text, .nav-link .geplant-tag { display: none; }
+  .nav-link .zaehler { position: absolute; top: 2px; right: 2px; min-width: 16px; height: 16px; font-size: 10px; padding: 0 4px; }
+  .sync .text, .benutzer .text { display: none; }
+  .sync, .benutzer { justify-content: center; }
+  .suche-knopf { width: 190px; }
+  .suche-knopf .kbd, .prototyp-hinweis .lang { display: none; }
+  .seite { padding: var(--s-5) var(--s-6) var(--s-10); }
+}
+
+/* ---- Mobil --------------------------------------------------------- */
+@media (max-width: 767px) {
+  .shell { grid-template-columns: minmax(0, 1fr); }
+  .sidebar, .topbar { display: none; }
+  .haupt { height: 100%; }
+  .mobilkopf {
+    display: flex; flex: none; align-items: center; gap: var(--s-2);
+    min-height: calc(52px + env(safe-area-inset-top));
+    padding: env(safe-area-inset-top) var(--s-2) 0 var(--s-4);
+    background: color-mix(in srgb, var(--bg) 90%, transparent);
+    backdrop-filter: saturate(1.4) blur(12px); -webkit-backdrop-filter: saturate(1.4) blur(12px);
+    border-bottom: 1px solid transparent;
+    transition: border-color var(--dur);
+  }
+  .mobilkopf.gescrollt { border-bottom-color: var(--border); }
+  .mobilkopf .titel { flex: 1; min-width: 0; font-size: 17px; font-weight: var(--fw-semibold); }
+  .mobilkopf .zurueck { margin-left: -8px; color: var(--primary); }
+  .mobilkopf .btn.ghost { color: var(--text); }
+  /* Untere Navigation: schwebende Liquid-Glass-Leiste mit kontinuierlichen Ecken (SVG-Squircle) und beweglicher
+     Hervorhebung. Die Leiste liegt über dem unteren Ende des Scrollbereichs, damit der Inhalt sichtbar unscharf
+     hindurchscheint. #inhalt erhält unten genau ihre Höhe als Abstand (nichts bleibt verdeckt), die Aktionsleiste
+     klebt direkt darüber. Die untere Safe-Area wird genau einmal berücksichtigt – die Leiste selbst liegt
+     vollständig darüber, ohne Safe-Area mindestens --s-2 über dem Rand. Nur die Leiste nimmt Berührungen an. */
+  .haupt { position: relative; }
+  .tabbar {
+    display: block; position: absolute; left: 0; right: 0; bottom: 0; z-index: 20;
+    height: var(--tabbar-gesamt);
+    padding: var(--tabbar-luft) var(--s-3) var(--tabbar-unten);
+    pointer-events: none;
+  }
+  /* sanfter Übergang am unteren Rand (wie die Kantenunschärfe unter iOS-Leisten): Inhalt, der unter und neben
+     der Leiste weiterläuft, tritt ruhig zurück statt hart sichtbar zu bleiben */
+  .tabbar::before { content: ""; position: absolute; inset: 0; z-index: -1; pointer-events: none;
+    background: linear-gradient(to bottom, color-mix(in srgb, var(--bg) 0%, transparent), color-mix(in srgb, var(--bg) 80%, transparent) 50%, var(--bg) calc(100% - var(--tabbar-unten))); }
+  #inhalt { padding-bottom: var(--tabbar-gesamt); scroll-padding-bottom: var(--tabbar-gesamt); }
+  .tabbar-leiste { position: relative; height: var(--tabbar-h); display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); padding: var(--tabbar-innen); isolation: isolate; pointer-events: auto; }
+  .squircle { position: absolute; inset: 0; overflow: visible; pointer-events: none; }
+  .tabbar-glas { position: absolute; inset: 0; z-index: -3; backdrop-filter: var(--glas-filter); -webkit-backdrop-filter: var(--glas-filter); }
+  .tabbar-glas-form { fill: none; }
+  .tabbar-flaeche { z-index: -2; fill: var(--glas-bg); stroke: var(--glas-kante); stroke-width: 1; filter: drop-shadow(0 10px 22px rgba(16, 24, 40, .14)) drop-shadow(0 1px 3px rgba(16, 24, 40, .08)); }
+  :root[data-theme="dark"] .tabbar-flaeche { filter: drop-shadow(0 10px 24px rgba(0, 0, 0, .55)) drop-shadow(0 1px 2px rgba(0, 0, 0, .4)); }
+  /* Lichtreflex: helle Innenkante oben, sanft auslaufend */
+  .tabbar-glas::after { content: ""; position: absolute; inset: 0; background: var(--glas-glanz); box-shadow: inset 0 1px 0 var(--glas-rand); border-radius: 18px; pointer-events: none; }
+  .tabbar-anzeiger {
+    position: absolute; z-index: -1; top: var(--tabbar-innen); bottom: var(--tabbar-innen); left: var(--tabbar-innen);
+    width: calc((100% - 2 * var(--tabbar-innen)) / 5);
+    transform: translateX(calc(var(--aktiv) * 100%));
+    transition: transform var(--dur-nav) var(--ease-feder);
+  }
+  .tabbar-anzeiger-flaeche { fill: var(--tab-aktiv-bg); }
+  .tabbar a {
+    display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; min-width: 0;
+    color: var(--text-subtle); font-size: 10.5px; line-height: 13px; font-weight: var(--fw-medium); text-decoration: none !important;
+    -webkit-tap-highlight-color: transparent; touch-action: manipulation;
+    transition: color var(--dur-nav-farbe) var(--ease), transform var(--dur-zurueck) var(--ease-zurueck);
+  }
+  .tab-icon { position: relative; display: grid; place-items: center; transition: transform var(--dur-nav) var(--ease-feder); }
+  .tabbar svg.icon, .tab-icon > svg { width: 23px; height: 23px; stroke-width: 1.7; transition: stroke-width var(--dur-nav-farbe) var(--ease); }
+  .tab-text { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; transition: font-weight var(--dur-nav-farbe) var(--ease); }
+  .tabbar [aria-current="page"] { color: var(--primary); }
+  .tabbar [aria-current="page"] .tab-icon { transform: scale(1.06); }
+  .tabbar [aria-current="page"] .tab-icon > svg { stroke-width: 2.1; }
+  .tabbar [aria-current="page"] .tab-text { font-weight: var(--fw-semibold); }
+  /* Drücken: leicht verkleinern, beim Loslassen sanft zurückfedern */
+  .tabbar a:active { transform: scale(.9); transition-duration: var(--dur-druck), var(--dur-druck); transition-timing-function: var(--ease), var(--ease); }
+  /* sehr schmale Geräte (iPhone SE 1. Gen., 320 pt): etwas weniger Rand, Beschriftung bleibt vollständig lesbar */
+  @media (max-width: 359px) {
+    .tabbar { padding-inline: 6px; --tabbar-innen: 4px; }
+    .tab-text { font-size: 10px; letter-spacing: -.01em; }
+    .tabbar [aria-current="page"] .tab-text { font-weight: var(--fw-medium); }
+  }
+  .tabbar .punkt { position: absolute; top: -1px; right: -5px; width: 8px; height: 8px; border-radius: 50%; background: var(--fehler); box-shadow: 0 0 0 2px var(--bg); }
+  .seite { padding: var(--s-2) var(--s-4) var(--s-8); }
+  .seiten-kopf { margin-bottom: var(--s-4); }
+  .seiten-kopf .titel h1 { display: none; }
+  .seiten-kopf .titel { min-width: 0; }
+  .prototyp-hinweis { height: 22px; font-size: 11px; padding: 0 8px; }
+}

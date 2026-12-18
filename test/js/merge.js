@@ -1,0 +1,153 @@
+// Drei-Wege-Zusammenführung für den Abgleich zwischen Geräten (rein, ohne Browser-Abhängigkeiten).
+// basis  = Stand beim letzten erfolgreichen Abgleich (auf beiden Seiten gleich)
+// lokal  = Stand dieses Geräts, fern = aktueller Stand in der zentralen Ablage
+// Regeln:
+//  • Nur auf einer Seite geändert → diese Änderung gilt.
+//  • Auf beiden Seiten verschiedene Felder geändert → beide Änderungen werden übernommen.
+//  • Dasselbe Feld unterschiedlich geändert → KONFLIKT: der zentrale Wert bleibt vorerst, der eigene Wert
+//    wird im Konflikt gespeichert (nichts geht verloren, der Inhaber entscheidet).
+//  • Gelöscht auf einer Seite, geändert auf der anderen → der geänderte Datensatz bleibt erhalten (Konflikt-Hinweis).
+//  • Listen mit IDs (Zahlungen, Objekte, Ansprechpartner) werden elementweise zusammengeführt.
+//  • Festgeschriebene Belege bleiben inhaltlich unverändert (nur Zahlungen, Status usw. dürfen sich ändern)
+//    und werden durch den Abgleich nie gelöscht.
+
+export const DATEN = ['kunden', 'leistungen', 'angebote', 'rechnungen', 'vertraege'];
+const BELEG_ERLAUBT = new Set(['zahlungen', 'storniertDurch', 'status', 'geaendert', 'dateiId', 'dateiName', 'erinnerung', 'notizIntern', 'versendet', 'entfernt']);
+
+export function gleich(a, b) {
+  if (a === b) return true;
+  if (a === undefined || b === undefined || a === null || b === null) return a === b;
+  if (typeof a !== typeof b) return false;
+  if (typeof a !== 'object') return a === b || (Number.isNaN(a) && Number.isNaN(b));
+  if (Array.isArray(a) !== Array.isArray(b)) return false;
+  if (Array.isArray(a)) { if (a.length !== b.length) return false; for (let i = 0; i < a.length; i++) if (!gleich(a[i], b[i])) return false; return true; }
+  const ka = Object.keys(a).filter(k => a[k] !== undefined), kb = Object.keys(b).filter(k => b[k] !== undefined);
+  if (ka.length !== kb.length) return false;
+  for (const k of ka) if (!gleich(a[k], b[k])) return false;
+  return true;
+}
+const istObjekt = v => v !== null && typeof v === 'object' && !Array.isArray(v);
+const idListe = v => Array.isArray(v) && v.length > 0 && v.every(x => istObjekt(x) && typeof x.id === 'string' && x.id);
+const klon = v => v === undefined ? undefined : JSON.parse(JSON.stringify(v));
+
+// Zusammenführung eines Werts. konflikte: Array, in das Pfade mit Konflikten geschrieben werden.
+export function wert3(basis, lokal, fern, pfad, konflikte) {
+  if (gleich(lokal, fern)) return klon(lokal);
+  if (gleich(basis, lokal)) return klon(fern);
+  if (gleich(basis, fern)) return klon(lokal);
+  // beide Seiten geändert
+  if (istObjekt(lokal) && istObjekt(fern) && (basis === undefined || istObjekt(basis))) {
+    const b = basis || {};
+    const out = {};
+    for (const k of new Set([...Object.keys(b), ...Object.keys(lokal), ...Object.keys(fern)])) {
+      const v = wert3(b[k], lokal[k], fern[k], pfad.concat(k), konflikte);
+      if (v !== undefined) out[k] = v;
+    }
+    return out;
+  }
+  const lListe = Array.isArray(lokal) && (idListe(lokal) || lokal.length === 0);
+  const fListe = Array.isArray(fern) && (idListe(fern) || fern.length === 0);
+  const bListe = basis === undefined || (Array.isArray(basis) && (idListe(basis) || basis.length === 0));
+  if (lListe && fListe && bListe && (idListe(lokal) || idListe(fern))) return liste3(basis || [], lokal, fern, pfad, konflikte);
+  konflikte.push({ pfad, lokal: klon(lokal), fern: klon(fern), basis: klon(basis) });
+  return klon(fern === undefined ? lokal : fern);   // nie durch Löschen verlieren
+}
+
+// Listen mit IDs: Elemente einzeln zusammenführen, Reihenfolge der zentralen Liste, neue eigene Elemente hinten
+function liste3(basis, lokal, fern, pfad, konflikte) {
+  const map = l => new Map(l.map(x => [x.id, x]));
+  const B = map(basis), Lm = map(lokal), F = map(fern);
+  const reihenfolge = [...fern.map(x => x.id), ...lokal.map(x => x.id).filter(id => !F.has(id))];
+  for (const x of basis) if (!reihenfolge.includes(x.id)) reihenfolge.push(x.id);
+  const out = [];
+  for (const id of reihenfolge) {
+    const v = wert3(B.get(id), Lm.get(id), F.get(id), pfad.concat(id), konflikte);
+    if (v !== undefined) out.push(v);
+  }
+  return out;
+}
+
+// Ein Datensatz: Löschkonflikte → Datensatz bleibt erhalten. Festgeschriebene Belege → Inhalt geschützt.
+export function datensatz3(store, basis, lokal, fern, konflikte) {
+  const k = [];
+  let erg;
+  if ((lokal === undefined || fern === undefined) && !gleich(lokal, fern) && !gleich(basis, lokal) && !gleich(basis, fern)) {
+    // gelöscht auf einer Seite, geändert (oder neu) auf der anderen → behalten
+    erg = klon(lokal === undefined ? fern : lokal);
+    k.push({ pfad: [], art: 'loeschen', lokal: klon(lokal), fern: klon(fern), basis: klon(basis) });
+  } else erg = wert3(basis, lokal, fern, [], k);
+
+  // Festgeschriebene Belege (mit Nummer, nicht nachträglich erfasst) werden durch den Abgleich nie gelöscht:
+  // fehlt ein solcher Beleg auf einer Seite (z. B. nach Einspielen eines älteren Stands), bleibt er erhalten.
+  if (erg === undefined && (store === 'rechnungen' || store === 'angebote')) {
+    const fest = [fern, lokal, basis].find(x => x && x.nr && !x.historisch);
+    if (fest) { erg = klon(fest); k.push({ pfad: [], art: 'erhalten', lokal: klon(lokal), fern: klon(fern), basis: klon(basis) }); }
+  }
+
+  if ((store === 'rechnungen' || store === 'angebote') && erg) {
+    // Welche Seite hat die verbindliche (festgeschriebene) Fassung?
+    const quelle = fern && fern.nr ? fern : (lokal && lokal.nr ? lokal : null);
+    if (quelle) {
+      const andere = quelle === fern ? lokal : fern;
+      for (const f of new Set([...Object.keys(erg), ...Object.keys(quelle)])) {
+        if (BELEG_ERLAUBT.has(f)) continue;
+        if (!gleich(erg[f], quelle[f])) {
+          if (quelle[f] === undefined) delete erg[f]; else erg[f] = klon(quelle[f]);
+        }
+      }
+      // eigene Entwurfsänderungen an einem inzwischen festgeschriebenen Beleg melden
+      if (andere && !andere.nr && basis && !gleich(basis, andere) && !k.some(x => x.art === 'festgeschrieben')) {
+        k.length = 0;
+        k.push({ pfad: [], art: 'festgeschrieben', lokal: klon(lokal), fern: klon(fern), basis: klon(basis) });
+      } else {
+        // Konflikte in geschützten Feldern sind damit entschieden
+        for (let i = k.length - 1; i >= 0; i--) if (k[i].pfad.length && !BELEG_ERLAUBT.has(k[i].pfad[0])) k.splice(i, 1);
+      }
+      if (fern && fern.nr && lokal && lokal.nr && fern.nr !== lokal.nr) k.push({ pfad: ['nr'], art: 'nummer', lokal: klon(lokal), fern: klon(fern), basis: klon(basis) });
+    }
+  }
+  for (const x of k) konflikte.push(Object.assign({ store }, x));
+  return erg;
+}
+
+// Gesamtstand zusammenführen. Rückgabe { stand, konflikte }
+export function zusammenfuehren(basis, lokal, fern) {
+  basis = basis || {}; lokal = lokal || {}; fern = fern || {};
+  const stand = {}, konflikte = [];
+  for (const s of DATEN.concat('meta')) {
+    const B = basis[s] || {}, Lc = lokal[s] || {}, F = fern[s] || {};
+    stand[s] = {};
+    for (const id of new Set([...Object.keys(B), ...Object.keys(Lc), ...Object.keys(F)])) {
+      const ks = [];
+      let v;
+      if (s === 'meta' && id === 'nummern') v = nummern3(B[id], Lc[id], F[id]);
+      else v = datensatz3(s, B[id], Lc[id], F[id], ks);
+      for (const x of ks) konflikte.push(Object.assign({ id }, x));
+      if (v !== undefined) stand[s][id] = v;
+    }
+  }
+  return { stand, konflikte };
+}
+
+// Nummernregister: Einträge werden zusammengeführt; freigegeben wird eine Nummer nur, wenn beide Seiten zustimmen
+// (d. h. die andere Seite sie seit dem letzten Abgleich nicht verändert hat). Doppelte Vergabe ist ausgeschlossen,
+// weil Nummern nur im Abgleich mit der zentralen Ablage vergeben werden.
+function nummern3(b, l, f) {
+  const leer = { RE: {}, ANG: {} };
+  const W = x => (x && x.wert) || leer;
+  const out = { RE: {}, ANG: {} };
+  for (const art of ['RE', 'ANG']) {
+    const B = W(b)[art] || {}, Lw = W(l)[art] || {}, F = W(f)[art] || {};
+    for (const key of new Set([...Object.keys(B), ...Object.keys(Lw), ...Object.keys(F)])) {
+      const inL = key in Lw, inF = key in F, inB = key in B;
+      if (inL && inF) out[art][key] = F[key];
+      else if (inL || inF) {
+        // nur auf einer Seite vorhanden: neu hinzugekommen (behalten) oder auf der anderen Seite freigegeben
+        if (!inB) out[art][key] = inL ? Lw[key] : F[key];
+        // inB und auf einer Seite entfernt → freigegeben
+      }
+    }
+  }
+  if (!l && !f) return undefined;
+  return { id: 'nummern', wert: out };
+}
