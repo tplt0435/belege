@@ -159,7 +159,9 @@ code { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; fo
 
 /* ---- iPhone: sichere Bereiche, Formularabstände ---- */
 @media (max-width: 767px) {
-  .aktionsleiste { padding-bottom: calc(var(--s-3) + env(safe-area-inset-bottom)); bottom: var(--tabbar-h); }
+  /* Die Aktionsleiste klebt am unteren Rand von #inhalt. #inhalt endet bereits direkt über der Navigation
+     (Navigation und Safe-Area liegen außerhalb des Scrollbereichs) – daher hier weder Navigationshöhe noch Safe-Area. */
+  .seite:has(> .aktionsleiste) { padding-bottom: 0; }   /* am Ende des Inhalts bleibt die Leiste unten, ohne Sprung */
   .knopf-raster { grid-template-columns: 1fr; }
   .knopf-raster .btn { height: 48px; }
 }

@@ -6,4 +6,8 @@
   document.documentElement.setAttribute('data-theme', dunkel ? 'dark' : 'light');
   var m = document.querySelector('meta[name="theme-color"]');
   if (m) m.setAttribute('content', dunkel ? '#0D1015' : '#F6F7F9');
+  try {
+    var inst = navigator.standalone === true || (window.matchMedia && (matchMedia('(display-mode: standalone)').matches || matchMedia('(display-mode: fullscreen)').matches));
+    if (inst) document.documentElement.classList.add('standalone');
+  } catch (e) { /* ältere Browser */ }
 })();
