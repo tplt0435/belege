@@ -1,49 +1,39 @@
-/* App-Rahmen an die tatsächliche Bildschirmhöhe anpassen (iOS-Home-Bildschirm-App).
-   Hintergrund: Der gesamte App-Rahmen (Kopf, Inhalt, Navigationsleiste) ist mit position: fixed; inset: 0 am
-   Bildschirm befestigt. Einige iOS-Versionen (bekannt aus iOS 26, Web-Apps vom Home-Bildschirm) melden für
-   diesen Bereich eine zu geringe Höhe – der Rahmen endet dann oberhalb der Bildschirmunterkante und darunter
-   bleibt ein leerer Streifen sichtbar. Eine Home-Bildschirm-App belegt auf dem iPhone aber immer den
-   gesamten Bildschirm. Ist die gemeldete Fensterhöhe kleiner als die Bildschirmhöhe, wird der Rahmen deshalb
-   ausdrücklich auf die Bildschirmhöhe gesetzt. In Safari (Browser) und auf anderen Geräten ändert sich nichts.
-   Die Werte sind unter Mehr → Hilfe → „Anzeige prüfen“ einsehbar. */
+/* App-Rahmen: Home-Bildschirm-Modus und Bildschirmtastatur erkennen, Messwerte für „Anzeige prüfen“.
+   Die Höhe des Rahmens wird NICHT per Skript gesetzt. Der Rahmen ist immer genau der Bereich, den iOS tatsächlich
+   darstellt (position: fixed; inset: 0, siehe app.css). Eine frühere Version setzte ihn in der Home-Bildschirm-App
+   auf die Bildschirmhöhe (screen.height). Weil iOS dort im Hochformat aber nur bis „Fensterhöhe“ zeichnet
+   (iPhone 15: 793 von 852 pt), lag die Navigationsleiste dann teilweise im nicht gezeichneten Bereich, und die
+   fixierte Aktionsleiste rechnete mit der anderen Höhe. Seitdem gibt es nur noch eine Höhenquelle. */
 (function () {
   'use strict';
   const html = document.documentElement;
-  const istStandalone = () => (window.matchMedia && matchMedia('(display-mode: standalone)').matches) || navigator.standalone === true;
-  const eingabeAktiv = () => { const a = document.activeElement; return !!(a && /^(INPUT|SELECT|TEXTAREA)$/.test(a.tagName) && !/^(checkbox|radio|file|button)$/.test(a.type)); };
-  const zustand = { angewendet: false, soll: 0, gemeldet: 0, grund: '' };
+  const istStandalone = () => (window.matchMedia && (matchMedia('(display-mode: standalone)').matches || matchMedia('(display-mode: fullscreen)').matches)) || navigator.standalone === true;
+  const eingabeAktiv = () => { const a = document.activeElement; return !!(a && (/^(TEXTAREA)$/.test(a.tagName) || (a.tagName === 'INPUT' && !/^(checkbox|radio|file|button|submit|range|color)$/.test(a.type)) || a.isContentEditable)); };
+  const zustand = { standalone: false, tastatur: false, groesste: 0 };
 
-  function bildschirmHoehe() {
-    const s = window.screen || {};
-    const quer = window.matchMedia && matchMedia('(orientation: landscape)').matches;
-    const a = s.width || 0, b = s.height || 0;
-    return quer ? Math.min(a, b) : Math.max(a, b);
-  }
-
+  // Größte bisher gemessene Fensterhöhe (je Fensterbreite, d. h. je Ausrichtung) = Höhe ohne Tastatur.
+  // Die Breite ändert sich beim Drehen, nicht beim Öffnen der Tastatur.
+  let ausrichtung = 0;
   function messen() {
-    zustand.gemeldet = window.innerHeight;
-    zustand.soll = 0;
-    if (!istStandalone()) { setzen(false, 'kein Home-Bildschirm-Modus'); return; }
-    // Bei geöffneter Tastatur nichts verändern (iOS verschiebt dann den sichtbaren Bereich selbst)
-    if (eingabeAktiv()) return;
-    const h = bildschirmHoehe();
-    zustand.soll = h;
-    if (h && window.innerHeight > 0 && window.innerHeight < h - 1 && h - window.innerHeight < 160) setzen(true, 'gemeldete Höhe ' + window.innerHeight + ' px < Bildschirm ' + h + ' px');
-    else setzen(false, 'gemeldete Höhe entspricht dem Bildschirm');
-  }
-  function setzen(an, grund) {
-    zustand.grund = grund;
-    if (an) { html.style.setProperty('--app-h', zustand.soll + 'px'); html.classList.add('hoehe-fix'); }
-    else { html.classList.remove('hoehe-fix'); html.style.removeProperty('--app-h'); }
-    zustand.angewendet = an;
+    zustand.standalone = istStandalone();
+    html.classList.toggle('standalone', zustand.standalone);
+    if (window.innerWidth !== ausrichtung) { ausrichtung = window.innerWidth; zustand.groesste = 0; }
+    const vv = window.visualViewport;
+    const sichtbar = vv ? vv.height : window.innerHeight;
+    if (!eingabeAktiv()) zustand.groesste = Math.max(window.innerHeight, sichtbar);
+    // Tastatur offen: ein Eingabefeld hat den Fokus und der sichtbare Bereich ist deutlich kleiner als ohne Tastatur
+    // (iOS verkleinert den sichtbaren Bereich, Android oft das ganze Fenster)
+    const offen = eingabeAktiv() && zustand.groesste > 0 && sichtbar < zustand.groesste - 120;
+    if (offen !== zustand.tastatur) { zustand.tastatur = offen; html.classList.toggle('tastatur', offen); }
   }
   let t = 0;
-  const spaeter = () => { clearTimeout(t); t = setTimeout(messen, 80); };
+  const spaeter = () => { clearTimeout(t); t = setTimeout(messen, 60); };
   window.addEventListener('resize', spaeter);
   window.addEventListener('orientationchange', () => setTimeout(messen, 300));
   window.addEventListener('pageshow', spaeter);
   document.addEventListener('visibilitychange', () => { if (!document.hidden) spaeter(); });
-  document.addEventListener('focusout', () => setTimeout(messen, 350));
+  document.addEventListener('focusin', () => setTimeout(messen, 350));
+  document.addEventListener('focusout', () => setTimeout(messen, 120));
   if (window.visualViewport) visualViewport.addEventListener('resize', spaeter);
   messen();
 
@@ -55,6 +45,7 @@
     const cs = getComputedStyle(probe);
     const sa = { oben: parseFloat(cs.paddingTop) || 0, unten: parseFloat(cs.paddingBottom) || 0, links: parseFloat(cs.paddingLeft) || 0, rechts: parseFloat(cs.paddingRight) || 0 };
     probe.remove();
+    const hoehe = einheit => { const d = document.createElement('div'); d.style.cssText = 'position:fixed;left:0;top:0;width:1px;visibility:hidden;height:100' + einheit; document.body.appendChild(d); const h = Math.round(d.getBoundingClientRect().height); d.remove(); return h; };
     const r = el => { const e = document.querySelector(el); if (!e) return null; const b = e.getBoundingClientRect(); return { oben: Math.round(b.top * 10) / 10, unten: Math.round(b.bottom * 10) / 10, hoehe: Math.round(b.height * 10) / 10 }; };
     return {
       geraet: navigator.userAgent,
@@ -66,7 +57,10 @@
       sicherheitszone: sa,
       pixelverhaeltnis: window.devicePixelRatio,
       rahmen: r('body'), navigation: r('#tabs'),
-      korrektur: zustand.angewendet ? 'aktiv: Rahmenhöhe ' + zustand.soll + ' px (' + zustand.grund + ')' : 'nicht nötig (' + (zustand.grund || '–') + ')'
+      einheiten: '100vh ' + hoehe('vh') + ' · 100dvh ' + hoehe('dvh') + ' · 100svh ' + hoehe('svh'),
+      aktionsleiste: r('#leiste'),
+      tastatur: zustand.tastatur,
+      vollbild: window.innerHeight >= (screen.height || 0) - 1 ? 'ja' : 'nein – iOS zeigt die App ' + ((screen.height || 0) - window.innerHeight) + ' px kürzer als den Bildschirm (iOS-Fehler); alle Bedienelemente liegen trotzdem im sichtbaren Bereich'
     };
   }
   window.Rahmen = { messen, diagnose, zustand };

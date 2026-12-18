@@ -247,11 +247,13 @@
     aktiverSpeicher = null;
     $('#kopf').innerHTML = `${opt.zurueck ? `<a class="zurueck" href="${opt.zurueck}">‹ Zurück</a>` : '<span></span>'}<h1>${esc(titel)}</h1>${opt.rechts || logo || '<span></span>'}`;
     $('#inhalt').innerHTML = inhalt;
+    // Aktionsleiste aus dem Inhalt in den festen Rahmenteil #leiste (zwischen Inhalt und Navigation) verschieben
+    const leiste = $('#inhalt .leiste'), platz = $('#leiste');
+    if (platz) { platz.innerHTML = ''; if (leiste) platz.appendChild(leiste); }
     $('#inhalt').scrollTop = 0;
     window.scrollTo(0, 0);
     const tab = opt.tab || '';
     $$('#tabs a').forEach(a => a.classList.toggle('aktiv', a.dataset.tab === tab));
-    document.body.classList.toggle('mit-leiste', !!opt.leiste);
   }
 
   // ------------------------------------------------------------------ Backup-Status
@@ -1108,9 +1110,9 @@
     seite('Anzeige prüfen', `<div class="karte"><div class="k-titel">Messwerte</div>
       ${z('Als Home-Bildschirm-App', d.homeBildschirm ? 'ja' : 'nein (Safari)')}${z('Bildschirm', d.bildschirm)}${z('Fenster (gemeldet)', d.fenster)}
       ${z('Sichtbarer Bereich', d.sichtbar)}${z('Dokument', d.dokument)}
-      ${z('Sicherheitszone oben / unten', sa.oben + ' / ' + sa.unten + ' px')}${z('App-Rahmen', rr(d.rahmen))}${z('Navigationsleiste', rr(d.navigation))}
-      ${z('Höhenkorrektur', d.korrektur)}</div>
-      <div class="karte"><p class="klein">Die Navigationsleiste muss unten bei der Bildschirmhöhe enden (Wert „Navigationsleiste“ … bis = Bildschirmhöhe). Bei Problemen bitte einen Screenshot dieser Seite schicken.</p>
+      ${z('Sicherheitszone oben / unten', sa.oben + ' / ' + sa.unten + ' px')}${z('App-Rahmen', rr(d.rahmen))}${z('Aktionsleiste', rr(d.aktionsleiste))}${z('Navigationsleiste', rr(d.navigation))}
+      ${z('CSS-Höhen', d.einheiten)}${z('Ganzer Bildschirm genutzt', d.vollbild)}</div>
+      <div class="karte"><p class="klein">Die Navigationsleiste muss unten genau dort enden, wo das Fenster endet (Wert „Navigationsleiste“ … bis = zweite Zahl bei „Fenster“). Bei Problemen bitte einen Screenshot dieser Seite schicken.</p>
       <p class="klein grau" style="word-break:break-all">${esc(d.geraet || '')}</p>
       <button class="btn hell voll" id="diagKopie">Messwerte kopieren</button></div>`, { zurueck: '#/mehr', tab: 'mehr' });
     $('#diagKopie').onclick = async () => {
@@ -1519,7 +1521,7 @@
     if (SCAN.laeuft) return;
     SCAN.laeuft = true;
     const status = $('#scanStatus');
-    $$('#inhalt button, #inhalt input').forEach(b => { b.disabled = true; });
+    $$('#inhalt button, #inhalt input, #leiste button').forEach(b => { b.disabled = true; });
     try {
       // bereits gespeicherte Fotos erkennen (Doppelimport)
       const infos = await DB.dateiInfos();

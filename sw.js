@@ -2,7 +2,7 @@
    Es werden keine Daten an Server gesendet; Kundendaten liegen ausschließlich in IndexedDB.
    Die Texterkennung (ocr/, ca. 6 MB) liegt in einem eigenen Zwischenspeicher: Sie wird erst beim ersten Scan geladen
    und bleibt bei App-Updates erhalten (ändert sich nur mit einer neuen OCR-Version). */
-const VERSION = 'v6';
+const VERSION = 'v7';
 const OCR = 'ocr-v1';
 const DATEIEN = ['./', 'index.html', 'app.css', 'rahmen.js', 'logic.js', 'pdf.js', 'pdftext.js', 'scanner.js', 'db.js', 'sicherungen.js', 'dienste.js', 'app.js', 'manifest.webmanifest',
   'icons/icon-180.png', 'icons/icon-192.png', 'icons/icon-512.png', 'icons/icon-maskable-512.png', 'icons/favicon-32.png', 'icons/logo-start.png'];
