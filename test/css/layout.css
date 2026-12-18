@@ -15,19 +15,12 @@
    kurzen Darstellungsbereich (iPhone 15: 793 statt 852 pt) – unten bleibt ein leerer Streifen, die Navigation
    sitzt zu hoch. Das Wurzelelement ist daher 100vh (= ganzer Bildschirm) hoch. Im Safari-Tab gilt die Regel nicht.
    (Bereits in v1 so gelöst, Commit 74a25a4; beim Neuaufbau des Layouts nicht übernommen worden.)
-   Messung auf dem iPhone 15 (installierte App): Bildschirm 852, Fenster 793, Wurzelelement 852 – iOS zeichnet die App
-   über den ganzen Bildschirm, richtet „position: fixed“ aber am zu kurz gemeldeten Fenster (793) aus. Deshalb bezieht
-   sich der Rahmen in der installierten App auf DIESELBE Höhe wie das Wurzelelement (--app-hoehe), und alle fixierten
-   Teile im Rahmen (Dialoge, Meldungen) beziehen sich auf den Rahmen (contain: layout); der Startbildschirm ebenso. Die Navigation schließt damit
-   am Bildschirmrand ab; die untere Safe-Area (Home-Indikator) bleibt wie bisher in der Navigation selbst. */
-@media (display-mode: standalone), (display-mode: fullscreen) {
-  html { --app-hoehe: 100vh; height: var(--app-hoehe); }
-  .shell, .laden-voll { bottom: auto; height: var(--app-hoehe); }
-  .shell { contain: layout; }
-}
-html.standalone { --app-hoehe: 100vh; height: var(--app-hoehe); }
-html.standalone .shell, html.standalone .laden-voll { bottom: auto; height: var(--app-hoehe); }
-html.standalone .shell { contain: layout; }
+   Wichtig (Messung iPhone 15, 18.12.2026): Das App-Fenster beginnt UNTER der Statusleiste (Statusleiste „default“,
+   Safe-Area oben 0) und ist 793 pt hoch = sichtbare Fläche bis zum Bildschirmrand. 100vh meldet iOS dagegen mit
+   852 (ganzer Bildschirm). Der Rahmen (.shell) darf daher NICHT auf 100vh verlängert werden – er richtet sich am
+   Fenster aus (inset: 0); sonst rutscht die Navigation 59 pt unter den Bildschirmrand. */
+@media (display-mode: standalone), (display-mode: fullscreen) { html { height: 100vh; } }
+html.standalone { height: 100vh; }
 
 /* ---- Seitenleiste -------------------------------------------------- */
 .sidebar {
