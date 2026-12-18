@@ -4,6 +4,7 @@ import { Karte, Hinweis, SeitenKopf, Badge, toast, fehlerToast, bestaetigen, hin
 import { useDaten, laden } from '../zustand.js';
 import * as S from '../sicherung.js';
 import * as U from '../uebernahme.js';
+const ERSTE_PUNKTE = 3;
 import * as A from '../aktionen.js';
 import * as Sync from '../sync.js';
 
@@ -88,6 +89,7 @@ export function SicherungSeite() {
   const { c, meta } = useDaten();
   const s = useStore(Sync.status);
   const [liste, setListe] = useState([]);
+  const [alle, setAlle] = useState(false);   // zunächst nur die drei neuesten Sicherungspunkte
   const [speicher, setSpeicher] = useState(null);
   const [ordner, setOrdner] = useState(null);
   const [ordnerInfo, setOrdnerInfo] = useState({});
@@ -146,8 +148,10 @@ export function SicherungSeite() {
         </div>
       <//>`}
       <${Karte} titel="Automatische Sicherungspunkte" icon="history" untertitel=${`Auf diesem Gerät · die letzten ${S.MAX_NEUESTE} sowie einer je Tag für ${S.TAGE} Tage`}>
-        ${liste.length ? html`<ul class="zahlungen">${liste.map((r, i) => html`<li key=${r.id}><div class="grow"><div class="medium">${zeit(r.erstellt)}${i === 0 ? html` <${Badge} ton="ok" ohnePunkt>aktuell<//>` : ''}</div><div class="micro muted">${r.anlass} · ${S.anzahlText(r.anzahl)}</div></div>
+        ${liste.length ? html`<ul class="zahlungen">${(alle ? liste : liste.slice(0, ERSTE_PUNKTE)).map((r, i) => html`<li key=${r.id}><div class="grow"><div class="medium">${zeit(r.erstellt)}${i === 0 ? html` <${Badge} ton="ok" ohnePunkt>aktuell<//>` : ''}</div><div class="micro muted">${r.anlass} · ${S.anzahlText(r.anzahl)}</div></div>
           ${i > 0 && html`<button class="btn sm" onClick=${() => wiederherstellen(r)}>Wiederherstellen</button>`}</li>`)}</ul>` : html`<p class="small muted">Noch kein Sicherungspunkt – er entsteht automatisch nach der ersten Änderung.</p>`}
+        ${liste.length > ERSTE_PUNKTE && html`<div class="mehr-anzeigen"><button class="btn sm ghost" aria-expanded=${alle} onClick=${() => setAlle(!alle)}>
+          <${Icon} n=${alle ? 'chevron-up' : 'chevron-down'} cls="klein" />${alle ? 'Weniger anzeigen' : `Weitere anzeigen (${liste.length - ERSTE_PUNKTE})`}</button></div>`}
         <p class="micro muted" style="margin-top:var(--s-3)">Schützen nicht bei Verlust des Geräts – dafür die zentrale Ablage oder eine Backup-Datei.</p>
       <//>
       <${Karte} titel="Speicher auf diesem Gerät" icon="database-backup">

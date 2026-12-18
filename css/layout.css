@@ -125,18 +125,49 @@ html.standalone { height: 100vh; }
   .mobilkopf .titel { flex: 1; min-width: 0; font-size: 17px; font-weight: var(--fw-semibold); }
   .mobilkopf .zurueck { margin-left: -8px; color: var(--primary); }
   .mobilkopf .btn.ghost { color: var(--text); }
+  /* Untere Navigation: zusammenhängende, leicht vom Rand abgesetzte Leiste mit kontinuierlichen Ecken (SVG-Squircle)
+     und einer beweglichen, hellgrauen Hervorhebung. Der äußere Rahmen bleibt Teil der Spalte (Inhalt endet darüber,
+     Aktionsleiste liegt direkt darüber); die untere Safe-Area wird wie bisher als Abstand berücksichtigt – die Leiste
+     selbst liegt vollständig darüber, ohne Safe-Area mindestens --s-2 über dem Rand. */
   .tabbar {
-    display: grid; flex: none; grid-template-columns: repeat(5, 1fr);
-    height: calc(var(--tabbar-h) + env(safe-area-inset-bottom));
-    padding-bottom: env(safe-area-inset-bottom);
-    background: color-mix(in srgb, var(--surface) 92%, transparent);
-    backdrop-filter: saturate(1.6) blur(16px); -webkit-backdrop-filter: saturate(1.6) blur(16px);
-    border-top: 1px solid var(--border);
+    display: block; flex: none;
+    height: calc(var(--tabbar-h) + var(--tabbar-luft) + var(--tabbar-unten));
+    padding: var(--tabbar-luft) var(--s-3) var(--tabbar-unten);
+    background: var(--bg);
   }
-  .tabbar a, .tabbar button { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px; color: var(--text-subtle); font-size: 10.5px; font-weight: var(--fw-medium); border: 0; background: none; text-decoration: none !important; position: relative; }
-  .tabbar svg { width: 23px; height: 23px; stroke-width: 1.7; }
+  .tabbar-leiste { position: relative; height: var(--tabbar-h); display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); padding: var(--tabbar-innen); isolation: isolate; }
+  .squircle { position: absolute; inset: 0; overflow: visible; pointer-events: none; }
+  .tabbar-flaeche { z-index: -2; fill: var(--surface); stroke: var(--border); stroke-width: 1; filter: drop-shadow(0 6px 18px rgba(16, 24, 40, .07)) drop-shadow(0 1px 2px rgba(16, 24, 40, .05)); }
+  :root[data-theme="dark"] .tabbar-flaeche { filter: drop-shadow(0 6px 18px rgba(0, 0, 0, .35)); }
+  .tabbar-anzeiger {
+    position: absolute; z-index: -1; top: var(--tabbar-innen); bottom: var(--tabbar-innen); left: var(--tabbar-innen);
+    width: calc((100% - 2 * var(--tabbar-innen)) / 5);
+    transform: translateX(calc(var(--aktiv) * 100%));
+    transition: transform var(--dur-nav) var(--ease-feder);
+  }
+  .tabbar-anzeiger-flaeche { fill: var(--tab-aktiv-bg); }
+  .tabbar a {
+    display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; min-width: 0;
+    color: var(--text-subtle); font-size: 10.5px; line-height: 13px; font-weight: var(--fw-medium); text-decoration: none !important;
+    -webkit-tap-highlight-color: transparent; touch-action: manipulation;
+    transition: color var(--dur-nav-farbe) var(--ease), transform var(--dur-zurueck) var(--ease-zurueck);
+  }
+  .tab-icon { position: relative; display: grid; place-items: center; transition: transform var(--dur-nav) var(--ease-feder); }
+  .tabbar svg.icon, .tab-icon > svg { width: 23px; height: 23px; stroke-width: 1.7; transition: stroke-width var(--dur-nav-farbe) var(--ease); }
+  .tab-text { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; transition: font-weight var(--dur-nav-farbe) var(--ease); }
   .tabbar [aria-current="page"] { color: var(--primary); }
-  .tabbar .punkt { position: absolute; top: 6px; left: calc(50% + 7px); width: 8px; height: 8px; border-radius: 50%; background: var(--fehler); box-shadow: 0 0 0 2px var(--surface); }
+  .tabbar [aria-current="page"] .tab-icon { transform: scale(1.06); }
+  .tabbar [aria-current="page"] .tab-icon > svg { stroke-width: 2.1; }
+  .tabbar [aria-current="page"] .tab-text { font-weight: var(--fw-semibold); }
+  /* Drücken: leicht verkleinern, beim Loslassen sanft zurückfedern */
+  .tabbar a:active { transform: scale(.9); transition-duration: var(--dur-druck), var(--dur-druck); transition-timing-function: var(--ease), var(--ease); }
+  /* sehr schmale Geräte (iPhone SE 1. Gen., 320 pt): etwas weniger Rand, Beschriftung bleibt vollständig lesbar */
+  @media (max-width: 359px) {
+    .tabbar { padding-inline: 6px; --tabbar-innen: 4px; }
+    .tab-text { font-size: 10px; letter-spacing: -.01em; }
+    .tabbar [aria-current="page"] .tab-text { font-weight: var(--fw-medium); }
+  }
+  .tabbar .punkt { position: absolute; top: -1px; right: -5px; width: 8px; height: 8px; border-radius: 50%; background: var(--fehler); box-shadow: 0 0 0 2px var(--surface); }
   .seite { padding: var(--s-2) var(--s-4) var(--s-8); }
   .seiten-kopf { margin-bottom: var(--s-4); }
   .seiten-kopf .titel h1 { display: none; }

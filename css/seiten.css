@@ -167,9 +167,10 @@
 /* ---- Übersicht: direkte Aktionen „Neue Rechnung“ / „Neues Angebot“ ---- */
 .direkt { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--s-4); margin-bottom: var(--s-4); }
 .direkt-aktion { display: flex; align-items: center; gap: var(--s-3); min-width: 0; padding: var(--s-4); text-align: left; color: var(--text);
-  background: var(--surface); border: 1px solid var(--border); border-radius: var(--r-lg); box-shadow: var(--shadow-xs); transition: background var(--dur-fast), border-color var(--dur-fast); }
+  background: var(--surface); border: 1px solid var(--border); border-radius: var(--r-lg); box-shadow: var(--shadow-xs); transition: background var(--dur-fast), border-color var(--dur-fast), transform var(--dur-zurueck) var(--ease-zurueck);
+  -webkit-tap-highlight-color: transparent; }
 @media (hover: hover) { .direkt-aktion:hover { background: var(--surface-hover); } }
-.direkt-aktion:active { background: var(--surface-press); }
+.direkt-aktion:active { background: var(--surface-press); transform: scale(.97); transition-duration: var(--dur-fast), var(--dur-fast), var(--dur-druck); }
 .direkt-icon { display: inline-grid; place-items: center; flex: none; width: 40px; height: 40px; border-radius: var(--r-md); background: var(--primary-soft); color: var(--primary-soft-fg); }
 .direkt-aktion.primaer .direkt-icon { background: var(--primary); color: var(--primary-fg); }
 .direkt-text { display: flex; flex-direction: column; min-width: 0; flex: 1; }
@@ -186,3 +187,17 @@
 .entwurf-loeschen { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s-3); margin-top: var(--s-6); padding-top: var(--s-5); border-top: 1px solid var(--border); }
 .entwurf-loeschen .btn.danger { --_bd: var(--fehler-border); }
 @media (max-width: 767px) { .entwurf-loeschen { margin-bottom: var(--s-4); } .entwurf-loeschen .btn { width: 100%; } }
+
+/* ---- Datensicherung: „Weitere anzeigen“ unter den Sicherungspunkten ---- */
+.mehr-anzeigen { display: flex; justify-content: center; margin-top: var(--s-2); }
+
+/* ---- Übersicht: persönliche Begrüßung ---- */
+.begruessung { margin: var(--s-1) 0 var(--s-5); animation: begruessungRein var(--dur-slow) var(--ease) both; }
+.begruessung-datum { margin: 0 0 2px; font-size: var(--fs-small); color: var(--text-muted); font-weight: var(--fw-medium); }
+.begruessung-text { margin: 0; font-size: 26px; line-height: 32px; font-weight: var(--fw-semibold); letter-spacing: -0.022em; color: var(--text); }
+.begruessung-name { color: var(--primary); }
+@keyframes begruessungRein { from { opacity: 0; transform: translateY(4px); } }
+@media (max-width: 767px) {
+  .begruessung { margin: var(--s-2) 0 var(--s-4); }
+  .begruessung-text { font-size: 22px; line-height: 28px; }
+}

@@ -6,6 +6,7 @@ import * as G from '../geschaeft.js';
 import * as A from '../aktionen.js';
 import * as Sync from '../sync.js';
 import { neu } from '../neu.js';
+import { grussFuer, vorname, useTageszeit } from '../begruessung.js';
 
 const L = globalThis.Logik;
 const WT = ['Sonntag', 'Montag', 'Dienstag', 'Mittwoch', 'Donnerstag', 'Freitag', 'Samstag'];
@@ -26,8 +27,8 @@ export function Uebersicht() {
   const kz = G.kennzahlen(c, heute);
   const [ansicht, setAnsicht] = useState('diagramm');
   const [laeuft, setLaeuft] = useState(false);
-  const d = new Date();
-  const gruss = d.getHours() < 11 ? 'Guten Morgen' : d.getHours() < 18 ? 'Guten Tag' : 'Guten Abend';
+  const d = useTageszeit();
+  const gruss = grussFuer(d), name = vorname(c.einst.firma.inhaber);
   const vk = G.vertragsKandidaten(c, heute);
   const mk = G.monatsKandidaten(c);
   const entwuerfe = c.rechnungen.filter(r => !r.nr);
@@ -56,9 +57,10 @@ export function Uebersicht() {
     titel=${`Angebot ${a.nr} ${tage < 0 ? 'abgelaufen' : tage === 0 ? 'läuft heute ab' : 'läuft in ' + tage + ' Tag' + (tage > 1 ? 'en' : '') + ' ab'}`} text=${(a.kunde || {}).name || ''} wert=${G.angInfo(c, a).hauptText} />`);
 
   return html`<div class="seite">
-    <div class="seiten-kopf">
-      <div class="titel"><span class="small muted">${WT[d.getDay()]}, ${d.getDate()}. ${monatLang(d.getMonth())} ${d.getFullYear()}</span><h1>${gruss}${c.einst.firma.inhaber ? ', ' + c.einst.firma.inhaber.split(' ')[0] : ''}</h1></div>
-    </div>
+    <header class="begruessung">
+      <p class="begruessung-datum">${WT[d.getDay()]}, ${d.getDate()}. ${monatLang(d.getMonth())} ${d.getFullYear()}</p>
+      <h1 class="begruessung-text">${gruss}${name && html`, <span class="begruessung-name">${name}</span>`}</h1>
+    </header>
 
     <div class="direkt" role="group" aria-label="Neu erstellen">
       <button class="direkt-aktion primaer" onClick=${() => neu('RE')}><span class="direkt-icon"><${Icon} n="receipt-euro" /></span><span class="direkt-text"><b>Neue Rechnung</b><span>Entwurf anlegen</span></span><${Icon} n="chevron-right" cls="klein direkt-pfeil" /></button>

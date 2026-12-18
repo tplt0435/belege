@@ -19,6 +19,7 @@ import { SyncSeite, KonflikteSeite } from './seiten/sync.js';
 import { ImportSeite } from './seiten/import.js';
 import { Hilfe, Mehr, Willkommen } from './seiten/sonstige.js';
 import { neu, NEU } from './neu.js';
+import { SquircleFlaeche } from './squircle.js';
 
 wendeThemeAn(app.get().theme);
 
@@ -158,16 +159,32 @@ function MobilKopf({ meta, gescrollt }) {
     <button class="btn ghost icon-only" aria-label="Suchen" onClick=${() => app.set({ palette: true })}><${Icon} n="search" /></button>
   </header>`;
 }
+const TABS = [['', 'Übersicht', 'house'], ['rechnungen', 'Rechnungen', 'receipt-euro'], ['angebote', 'Angebote', 'file-pen-line'], ['kunden', 'Kunden', 'users'], ['mehr', 'Mehr', 'ellipsis']];
+// Aktiver Menüpunkt folgt immer der tatsächlich geöffneten Seite (auch bei direkt geöffneten Unterseiten);
+// alles, was nicht in den ersten vier liegt, gehört zu „Mehr“.
+export const tabIndex = basis => { const i = TABS.findIndex(t => t[0] === basis); return i >= 0 && i < 4 ? i : 4; };
 function TabLeiste({ basis, ueberfaellig }) {
-  const tab = (pfad, text, icon, aktiv) => html`<a href=${'#/' + pfad} aria-current=${aktiv ? 'page' : undefined}><${Icon} n=${icon} />${text}</a>`;
-  const inMehr = !['', 'rechnungen', 'angebote', 'kunden'].includes(basis);
+  const aktiv = tabIndex(basis);
+  // dezentes haptisches Signal nur, wo der Browser es wirklich anbietet (iOS/Safari: nicht vorhanden → nichts)
+  const tippen = i => { if (i !== aktiv && typeof navigator.vibrate === 'function') { try { navigator.vibrate(8); } catch (e) { /* nicht verfügbar */ } } };
   return html`<nav class="tabbar" aria-label="Hauptnavigation">
-    ${tab('', 'Übersicht', 'house', basis === '')}
-    <a href="#/rechnungen" aria-current=${basis === 'rechnungen' ? 'page' : undefined}><${Icon} n="receipt-euro" />Rechnungen${ueberfaellig > 0 && html`<span class="punkt" aria-label=${ueberfaellig + ' überfällig'}></span>`}</a>
-    ${tab('angebote', 'Angebote', 'file-pen-line', basis === 'angebote')}
-    ${tab('kunden', 'Kunden', 'users', basis === 'kunden')}
-    ${tab('mehr', 'Mehr', 'ellipsis', inMehr)}
+    <div class="tabbar-leiste" style=${'--aktiv:' + aktiv}>
+      <${SquircleFlaeche} radius=${18} cls="tabbar-flaeche" />
+      <span class="tabbar-anzeiger" aria-hidden="true"><${SquircleFlaeche} radius=${12} cls="tabbar-anzeiger-flaeche" /></span>
+      ${TABS.map(([pfad, text, icon], i) => html`<a key=${pfad || 'start'} href=${'#/' + pfad} aria-current=${i === aktiv ? 'page' : undefined} onClick=${() => tippen(i)}>
+        <span class="tab-icon"><${Icon} n=${icon} />${pfad === 'rechnungen' && ueberfaellig > 0 && html`<span class="punkt" aria-label=${ueberfaellig + ' überfällig'}></span>`}</span>
+        <span class="tab-text">${text}</span></a>`)}
+    </div>
   </nav>`;
+}
+
+/* ---------- Startbild (nur beim Kaltstart, d. h. beim Laden der Seite) ---------- */
+const START_MINDEST = 1300;   // ms ab Seitenaufruf: Logo bewusst wahrnehmbar, ohne die App künstlich aufzuhalten
+function startbildAus() {
+  const el = document.getElementById('startbild');
+  if (!el || el.dataset.aus) return; el.dataset.aus = '1';
+  const rest = Math.max(0, START_MINDEST - performance.now());
+  setTimeout(() => { el.classList.add('weg'); setTimeout(() => el.remove(), 600); }, rest);
 }
 
 /* ---------- App ---------- */
@@ -179,6 +196,7 @@ function App() {
   const ueberfaellig = d.geladen ? G.kennzahlen(d.c).ueber.length : 0;
   useEffect(() => { const el = document.getElementById('inhalt'); if (el) el.scrollTop = 0; setGescrollt(false); }, [pfad]);
   useEffect(() => { document.title = `${meta.titel} · Derletal`; }, [meta.titel]);
+  useEffect(() => { if (d.geladen) startbildAus(); }, [d.geladen]);
   const paletteEintraege = () => {
     const k = daten.get().c;
     return [
@@ -210,6 +228,8 @@ function App() {
 /* ---------- Start ---------- */
 async function start() {
   render(html`<${App} />`, document.getElementById('app'));
+  setTimeout(startbildAus, 10000);   // Sicherheitsnetz: das Startbild verdeckt die App nie dauerhaft
+  document.addEventListener('touchstart', () => {}, { passive: true });   // iOS: :active-Zustände (Drück-Rückmeldung) aktivieren
   try {
     if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
     await datenStarten();

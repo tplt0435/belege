@@ -2,6 +2,20 @@
 
 /* ---- Laden / Marke ---- */
 .laden-voll { position: fixed; inset: 0; display: grid; place-items: center; background: var(--bg); }
+/* Startbild beim Kaltstart: Logo blendet weich ein, bleibt mind. ~1,3 s (bzw. bis die App bereit ist), dann fließender Übergang */
+.startbild { position: fixed; inset: 0; z-index: 1000; display: grid; place-items: center; background: var(--bg);
+  transition: opacity var(--start-aus) var(--ease), visibility 0s linear var(--start-aus); --start-aus: 420ms; }
+.startbild img { width: min(260px, 60vw); height: auto; animation: startLogo 700ms cubic-bezier(.22, .9, .3, 1) both; transition: transform var(--start-aus) var(--ease); }
+.startbild.weg { opacity: 0; visibility: hidden; pointer-events: none; }
+.startbild.weg img { transform: scale(1.04); }
+@keyframes startLogo { from { opacity: 0; transform: scale(.94); } to { opacity: 1; transform: scale(1); } }
+@media (prefers-reduced-motion: reduce) {
+  .startbild img { animation: startLogoRuhig 400ms linear both; }
+  .startbild.weg img { transform: none; }
+  /* reduzierte Bewegung: keine Skalierung beim Drücken/Aktivieren, Hervorhebung springt ohne Gleiten */
+  .btn:active, .direkt-aktion:active, .tabbar a:active, .tabbar [aria-current="page"] .tab-icon { transform: none; }
+}
+@keyframes startLogoRuhig { from { opacity: 0; } }
 .laden-voll img { width: min(260px, 60vw); height: auto; animation: pulsieren 1.4s ease-in-out infinite; }
 @keyframes pulsieren { 0%, 100% { opacity: .65; transform: scale(.98); } 50% { opacity: 1; transform: scale(1); } }
 @keyframes drehen { to { transform: rotate(360deg); } }
