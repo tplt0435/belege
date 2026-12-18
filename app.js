@@ -2043,7 +2043,12 @@
     Sicherungen.start(anlassText);
     route();
     startbildWeg();
-    if ('serviceWorker' in navigator && location.protocol !== 'file:') navigator.serviceWorker.register('sw.js').catch(() => {});
+    // Service Worker: beim Start und bei jeder Rückkehr in die App aktiv nach einer neuen Version fragen
+    // (sonst entscheidet der Browser selbst, wann er prüft – neue Dateien wie App-Icons kämen dann verspätet an)
+    if ('serviceWorker' in navigator && location.protocol !== 'file:') navigator.serviceWorker.register('sw.js').then(reg => {
+      reg.update().catch(() => {});
+      document.addEventListener('visibilitychange', () => { if (!document.hidden) reg.update().catch(() => {}); });
+    }).catch(() => {});
   }
   // Interne Schnittstelle (dienste.js): die App stellt ihre bestehenden Funktionen bereit; Freigaben werden hier bestätigt
   if (window.Dienste) Dienste.verbinden({

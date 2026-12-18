@@ -2,12 +2,13 @@
    Es werden keine Daten an Server gesendet; Kundendaten liegen ausschließlich in IndexedDB.
    Die Texterkennung (ocr/, ca. 6 MB) liegt in einem eigenen Zwischenspeicher: Sie wird erst beim ersten Scan geladen
    und bleibt bei App-Updates erhalten (ändert sich nur mit einer neuen OCR-Version). */
-const VERSION = 'v7';
+const VERSION = 'v8';
 const OCR = 'ocr-v1';
-const DATEIEN = ['./', 'index.html', 'app.css', 'rahmen.js', 'logic.js', 'pdf.js', 'pdftext.js', 'scanner.js', 'db.js', 'sicherungen.js', 'dienste.js', 'app.js', 'manifest.webmanifest',
-  'icons/icon-180.png', 'icons/icon-192.png', 'icons/icon-512.png', 'icons/icon-maskable-512.png', 'icons/favicon-32.png', 'icons/logo-start.png'];
+const DATEIEN = ['./', 'index.html', 'app.css', 'rahmen.js', 'logic.js', 'pdf.js', 'pdftext.js', 'scanner.js', 'db.js', 'sicherungen.js', 'dienste.js', 'app.js', 'derletal.webmanifest',
+  'icons/derletal-apple-touch-180.png', 'icons/derletal-icon-192.png', 'icons/derletal-icon-512.png', 'icons/derletal-icon-maskable-512.png', 'icons/derletal-favicon-32.png', 'icons/logo-start.png'];
 self.addEventListener('install', e => {
-  e.waitUntil(caches.open(VERSION).then(c => c.addAll(DATEIEN)).then(() => self.skipWaiting()));
+  // cache: 'reload' – beim Installieren immer frisch vom Server laden, nie eine ältere Kopie aus dem Browser-Cache übernehmen
+  e.waitUntil(caches.open(VERSION).then(c => c.addAll(DATEIEN.map(u => new Request(u, { cache: 'reload' })))).then(() => self.skipWaiting()));
 });
 self.addEventListener('activate', e => {
   e.waitUntil(caches.keys().then(k => Promise.all(k.filter(x => x !== VERSION && x !== OCR).map(x => caches.delete(x)))).then(() => self.clients.claim()));
