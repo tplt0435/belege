@@ -18,6 +18,7 @@ import { SicherungSeite } from './seiten/sicherung.js';
 import { SyncSeite, KonflikteSeite } from './seiten/sync.js';
 import { ImportSeite } from './seiten/import.js';
 import { Hilfe, Mehr, Willkommen } from './seiten/sonstige.js';
+import { PapierkorbSeite } from './seiten/papierkorb.js';
 import { neu, NEU } from './neu.js';
 import { SquircleFlaeche } from './squircle.js';
 
@@ -27,7 +28,7 @@ export const NAV = [
   { gruppe: 'Übersicht', eintraege: [{ pfad: '', text: 'Übersicht', icon: 'house' }] },
   { gruppe: 'Verkauf', eintraege: [{ pfad: 'rechnungen', text: 'Rechnungen', icon: 'receipt-euro', zaehler: true }, { pfad: 'angebote', text: 'Angebote', icon: 'file-pen-line' }, { pfad: 'vertraege', text: 'Verträge', icon: 'repeat' }] },
   { gruppe: 'Stammdaten', eintraege: [{ pfad: 'kunden', text: 'Kunden', icon: 'users' }, { pfad: 'objekte', text: 'Objekte', icon: 'building-2' }, { pfad: 'leistungen', text: 'Leistungen & Preise', icon: 'list' }] },
-  { gruppe: 'System', eintraege: [{ pfad: 'einstellungen', text: 'Einstellungen', icon: 'settings' }, { pfad: 'sicherung', text: 'Datensicherung', icon: 'database-backup' }, { pfad: 'sync', text: 'Synchronisierung', icon: 'folder-sync' }, { pfad: 'hilfe', text: 'Hilfe', icon: 'circle-help' }] },
+  { gruppe: 'System', eintraege: [{ pfad: 'einstellungen', text: 'Einstellungen', icon: 'settings' }, { pfad: 'sicherung', text: 'Datensicherung', icon: 'database-backup' }, { pfad: 'papierkorb', text: 'Papierkorb', icon: 'trash-2' }, { pfad: 'sync', text: 'Synchronisierung', icon: 'folder-sync' }, { pfad: 'hilfe', text: 'Hilfe', icon: 'circle-help' }] },
 ];
 const ALLE = NAV.flatMap(g => g.eintraege);
 
@@ -51,6 +52,7 @@ const ROUTEN = [
   ['leistungen', () => html`<${Leistungen} />`, () => ({ titel: 'Leistungen & Preise', zurueck: 'mehr' })],
   ['einstellungen', () => html`<${Einstellungen} />`, () => ({ titel: 'Einstellungen', zurueck: 'mehr' })],
   ['sicherung', () => html`<${SicherungSeite} />`, () => ({ titel: 'Datensicherung', zurueck: 'mehr' })],
+  ['papierkorb', () => html`<${PapierkorbSeite} />`, () => ({ titel: 'Papierkorb', zurueck: 'mehr' })],
   ['sync', () => html`<${SyncSeite} />`, () => ({ titel: 'Synchronisierung', zurueck: 'mehr' })],
   ['konflikte', () => html`<${KonflikteSeite} />`, () => ({ titel: 'Abweichungen prüfen', brot: [['sync', 'Synchronisierung']], zurueck: 'sync' })],
   ['hilfe', () => html`<${Hilfe} />`, () => ({ titel: 'Hilfe', zurueck: 'mehr' })],
@@ -233,7 +235,7 @@ function App() {
       ...NEU.map(([a, t, ic]) => ({ gruppe: 'Neu', icon: ic, text: 'Neu: ' + t, f: () => neu(a) })),
       ...k.kunden.map(x => ({ gruppe: 'Kunden', icon: 'users', text: x.name || '(ohne Namen)', zusatz: x.nr, such: x.ort, f: () => geheZu('kunden/' + x.id) })),
       ...G.alleObjekte(k).map(o => ({ gruppe: 'Objekte', icon: 'building-2', text: o.text, zusatz: o.kunde.name, f: () => geheZu('objekte/' + o.id) })),
-      ...k.rechnungen.slice().sort((a, b) => String(b.datum).localeCompare(String(a.datum))).slice(0, 200).map(r => { const i = G.reInfo(k, r); return { gruppe: 'Rechnungen', icon: 'receipt-euro', text: `${r.nr || 'Entwurf'} · ${i.kunde.name || ''}`, zusatz: euro(i.gesamt), f: () => geheZu('rechnungen/' + r.id) }; }),
+      ...k.rechnungenAktiv.slice().sort((a, b) => String(b.datum).localeCompare(String(a.datum))).slice(0, 200).map(r => { const i = G.reInfo(k, r); return { gruppe: 'Rechnungen', icon: 'receipt-euro', text: `${r.nr || 'Entwurf'} · ${i.kunde.name || ''}`, zusatz: euro(i.gesamt), f: () => geheZu('rechnungen/' + r.id) }; }),
       ...k.angebote.slice().sort((a, b) => String(b.datum).localeCompare(String(a.datum))).slice(0, 100).map(a => { const i = G.angInfo(k, a); return { gruppe: 'Angebote', icon: 'file-pen-line', text: `${a.nr || 'Entwurf'} · ${i.kunde.name || ''}`, zusatz: i.hauptText, f: () => geheZu('angebote/' + a.id) }; }),
       ...k.vertraege.map(v => ({ gruppe: 'Verträge', icon: 'repeat', text: `${v.nr} · ${(G.kundeVon(k, v.kundeId) || {}).name || ''}`, zusatz: v.bezeichnung, f: () => geheZu('vertraege/' + v.id) })),
       { gruppe: 'Aktionen', icon: 'refresh-cw', text: 'Jetzt abgleichen', f: () => Sync.abgleichen().then(() => toast('Abgeglichen')).catch(e => fehlerToast(e)) },

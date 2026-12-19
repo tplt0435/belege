@@ -51,12 +51,15 @@ export async function entwurfSpeichern(typ, b) {
   if (alt && alt.festschreibenAngefordert && !b.festschreibenAngefordert) b = { ...b, festschreibenAngefordert: alt.festschreibenAngefordert };
   return speichern(STORE[typ], b);
 }
-export async function entwurfLoeschen(typ, id) {
+export async function entwurfLoeschen(typ, id, opt = {}) {
   const alt = await DB.hole(STORE[typ], id);
   if (!alt) return;
   if (alt.nr) throw new Error('Festgeschriebene Belege können nicht gelöscht werden.');
   if (alt.festschreibenAngefordert) throw new Error('Der Entwurf ist zum Festschreiben vorgemerkt. Bitte zuerst die Vormerkung aufheben.');
-  await DB.loesche(STORE[typ], id);
+  if (opt.still) return DB.loesche(STORE[typ], id);   // leerer, nie benutzter Entwurf: ohne Eintrag im Löschregister
+  const reg = M.loeschRegister(await DB.meta('geloescht'));
+  reg[M.loeschSchluessel(STORE[typ], id)] = { z: jetzt(), nr: null };
+  await DB.schreiben([{ s: STORE[typ], id, loeschen: true }, { meta: 'geloescht', wert: reg }]);
 }
 export async function neuerEntwurf(typ, vorlage) {
   const b = vorlage || G.neuerBeleg(typ);
@@ -103,13 +106,79 @@ export async function angebotEntfernen(id) {
 export async function angebotWiederherstellen(id) {
   return belegAendern('ANG', id, x => { if (x.entfernt) x.wiederhergestellt = spaeter(jetzt(), x.entfernt); });
 }
-// Nur Entwürfe im Papierkorb: endgültig löschen (die Datenschicht verhindert das für festgeschriebene Angebote zusätzlich)
-export async function angebotEndgueltigLoeschen(id) {
-  const a = await DB.hole('angebote', id);
-  if (!a) return;
-  if (a.nr) throw new Error('Festgeschriebene Angebote werden nie endgültig gelöscht – sie bleiben im Papierkorb nachvollziehbar.');
-  if (!M.imPapierkorb(a)) throw new Error('Nur Entwürfe im Papierkorb können endgültig gelöscht werden.');
-  await DB.loesche('angebote', id);
+/* ---------- Papierkorb für Rechnungen (v3.2): Stornorechnungen und stornierte Rechnungen ----------
+   Ein Storno-Paar (Rechnung + Stornorechnung) ist buchhalterisch abgeschlossen und darf aus der aktiven Ansicht verschwinden.
+   Beide Belege bleiben unverändert gespeichert (Nummern, Vermerk „storniert durch“, Original-PDF) – in Abgleich und Backup. */
+export const stornoPartner = (c, r) => !r ? null : r.art === 'storno' ? c.rechnungen.find(x => x.nr && x.nr === r.stornoVon) || null
+  : r.storniertDurch ? c.rechnungen.find(x => x.nr && x.nr === r.storniertDurch) || null : null;
+export function rechnungEntfernbar(c, r) {
+  if (!r) return 'Rechnung nicht gefunden.';
+  if (M.imPapierkorb(r)) return 'Die Rechnung liegt bereits im Papierkorb.';
+  if (!r.nr) return 'Entwürfe werden direkt gelöscht.';
+  if (r.art !== 'storno' && !r.storniertDurch) return 'Nur Stornorechnungen und stornierte Rechnungen können in den Papierkorb. Offene oder bezahlte Rechnungen bleiben sichtbar.';
+  return '';
+}
+const markieren = x => { x.entfernt = spaeter(jetzt(), x.wiederhergestellt); x.entferntGeraet = geraetName(); x.entferntStatus = x.art === 'storno' ? 'Stornorechnung' : 'Storniert'; };
+export async function rechnungEntfernen(id, opt = {}) {
+  const c = ctx();
+  const r = await DB.hole('rechnungen', id);
+  const grund = rechnungEntfernbar(c, r);
+  if (grund) throw new Error(grund);
+  const ids = [id];
+  const p = opt.mitPartner ? stornoPartner(c, r) : null;
+  if (p && !M.imPapierkorb(p)) ids.push(p.id);
+  const ae = [];
+  for (const i of ids) { const x = G.klon(await DB.hole('rechnungen', i)); markieren(x); x.geaendert = jetzt(); ae.push({ s: 'rechnungen', obj: x }); }
+  await DB.schreiben(ae);
+  return ids;
+}
+export async function rechnungWiederherstellen(id, opt = {}) {
+  const ids = [id];
+  if (opt.mitPartner) { const r = await DB.hole('rechnungen', id); const p = stornoPartner(ctx(), r); if (p && M.imPapierkorb(p)) ids.push(p.id); }
+  const ae = [];
+  for (const i of ids) { const x = G.klon(await DB.hole('rechnungen', i)); if (x.entfernt) x.wiederhergestellt = spaeter(jetzt(), x.entfernt); x.geaendert = jetzt(); ae.push({ s: 'rechnungen', obj: x }); }
+  await DB.schreiben(ae);
+  return ids;
+}
+
+/* ---------- Endgültig löschen (v3.2) ----------
+   Möglich nur für Belege im Papierkorb, die keiner Aufbewahrungspflicht (mehr) unterliegen: Entwürfe jederzeit, festgeschriebene
+   Belege erst nach Ablauf der Frist (siehe merge.js › aufbewahrtBis). Jede endgültige Löschung kommt ins Register „geloescht“,
+   damit Abgleich und Backups den Beleg nie wieder anlegen. Die Nummer bleibt im Nummernregister vergeben. */
+export const aufbewahrtBis = b => M.aufbewahrtBis(b);
+export const endgueltigLoeschbar = b => M.endgueltigLoeschbar(b, L.heute());
+const STORE_VON = { RE: 'rechnungen', ANG: 'angebote' };
+function sperrText(typ, b) {
+  const was = typ === 'RE' ? (b.art === 'storno' ? 'Stornorechnungen' : 'Rechnungen') : 'Angebote';
+  return 'Festgeschriebene ' + was + ' unterliegen der Aufbewahrungspflicht und werden erst nach dem ' + M.aufbewahrtBis(b).split('-').reverse().join('.') + ' endgültig gelöscht – bis dahin bleiben sie im Papierkorb nachvollziehbar.';
+}
+async function loeschenMitRegister(liste) {
+  const reg = M.loeschRegister(await DB.meta('geloescht'));
+  const ae = [];
+  for (const [s, b] of liste) { reg[M.loeschSchluessel(s, b.id)] = { z: jetzt(), nr: b.nr || null, endgueltig: true }; ae.push({ s, id: b.id, loeschen: true }); }
+  ae.push({ meta: 'geloescht', wert: reg });
+  await DB.schreiben(ae, { endgueltig: L.heute() });
+}
+export async function endgueltigLoeschen(typ, id) {
+  const b = await DB.hole(STORE_VON[typ], id);
+  if (!b) return;
+  if (!M.imPapierkorb(b)) throw new Error('Nur Belege im Papierkorb können endgültig gelöscht werden.');
+  if (!endgueltigLoeschbar(b)) throw new Error(sperrText(typ, b));
+  await loeschenMitRegister([[STORE_VON[typ], b]]);
+}
+// Kompatibel zu v2.4
+export const angebotEndgueltigLoeschen = id => endgueltigLoeschen('ANG', id);
+// Papierkorb-Inhalt mit Einteilung (löschbar / geschützt)
+export async function papierkorbInhalt() {
+  const st = await DB.stand();
+  const l = [...Object.values(st.rechnungen || {}).map(b => ({ typ: 'RE', b })), ...Object.values(st.angebote || {}).map(b => ({ typ: 'ANG', b }))].filter(x => M.imPapierkorb(x.b));
+  return { loeschbar: l.filter(x => endgueltigLoeschbar(x.b)), geschuetzt: l.filter(x => !endgueltigLoeschbar(x.b)) };
+}
+// Papierkorb leeren: alle endgültig löschbaren Belege in EINEM Vorgang; geschützte bleiben unverändert liegen
+export async function papierkorbLeeren() {
+  const { loeschbar, geschuetzt } = await papierkorbInhalt();
+  if (loeschbar.length) await loeschenMitRegister(loeschbar.map(x => [STORE_VON[x.typ], x.b]));
+  return { geloescht: loeschbar.length, geschuetzt: geschuetzt.length };
 }
 /* Einzelne Angebote aus einem Backup bzw. Sicherungspunkt wiederherstellen, ohne den übrigen Datenbestand zu verändern.
    • fehlt im aktuellen Stand → wird hinzugefügt (mit seinen PDF-Dateien aus dem Backup) und ist sichtbar

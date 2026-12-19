@@ -1,6 +1,6 @@
 // Angebote: Liste, Detail (Status, → Rechnung, → Vertrag), Entwurf → Editor
 import { html, Icon, useState, geheZu, euro, datum } from '../kern.js';
-import { Badge, StatusBadge, Leer, Menue, Karte, Hinweis, SeitenKopf, Segment, toast, fehlerToast, bestaetigen } from '../ui.js';
+import { Badge, StatusBadge, Leer, Menue, Karte, Hinweis, SeitenKopf, Segment, FilterLeiste, toast, fehlerToast, bestaetigen } from '../ui.js';
 import { useDaten } from '../zustand.js';
 import * as G from '../geschaeft.js';
 import * as A from '../aktionen.js';
@@ -8,6 +8,7 @@ import { BelegEditor } from './beleg.js';
 import { Papier, BelegListe, sortiereBelege, angebotEntfernenFragen, pdfMachen, PdfFassung } from './teile.js';
 import { Notiz } from './rechnungen.js';
 import { neu } from '../neu.js';
+import { PapierkorbBanner, PapierkorbVerweis, papierkorbAnzahl } from './papierkorb.js';
 
 const L = globalThis.Logik;
 const FILTER = [['alle', 'Alle'], ['Entwurf', 'Entwürfe'], ['Offen', 'Offen'], ['Angenommen', 'Angenommen'], ['Abgelehnt', 'Abgelehnt'], ['Abgelaufen', 'Abgelaufen']];
@@ -24,42 +25,15 @@ export function AngeboteListe() {
     <${SeitenKopf} titel="Angebote" untertitel=${`${c.angebote.filter(a => L.angebotStatus(a) === 'Offen').length} offen · ${c.angebote.filter(a => a.status === 'Angenommen').length} angenommen`}>
       <button class="btn primary" onClick=${() => neu('ANG')}><${Icon} n="plus" />Neues Angebot</button>
     <//>
-    <div class="tabs" role="tablist" style="margin-bottom:var(--s-4)">
-      ${FILTER.map(([f, t]) => html`<button role="tab" aria-selected=${filter === f} onClick=${() => setFilter(f)}>${t}<span class="zaehler">${mit.filter(x => passt(x, f)).length}</span></button>`)}
-    </div>
+    <${FilterLeiste} label="Angebote filtern" wert=${filter} onChange=${setFilter} werte=${FILTER.map(([f, t]) => [f, t, mit.filter(x => passt(x, f)).length])} />
     <div class="werkzeugleiste"><div class="suchfeld grow"><${Icon} n="search" cls="klein" /><input class="eingabe" type="search" placeholder="Nummer, Kunde, Objekt oder Leistung …" value=${q} onInput=${e => setQ(e.target.value)} aria-label="Angebote durchsuchen" /></div></div>
     <div class="karte"><${BelegListe} typ="ANG" zeilen=${zeilen} c=${c}
       leer=${html`<${Leer} icon="file-pen-line" titel=${c.angebote.length ? 'Keine Angebote in dieser Ansicht' : 'Noch keine Angebote'} aktion=${!c.angebote.length && html`<button class="btn primary" onClick=${() => neu('ANG')}><${Icon} n="plus" />Neues Angebot</button>`} />`} /></div>
-    ${c.angeboteEntfernt.length > 0 && html`<${Papierkorb} c=${c} />`}
+    <${PapierkorbVerweis} anzahl=${papierkorbAnzahl(c)} art=${c.angeboteEntfernt.length ? 'ANG' : ''} />
   </div>`;
 }
 
-const wiederherstellen = a => A.angebotWiederherstellen(a.id).then(() => toast((a.nr ? 'Angebot ' + a.nr : 'Angebotsentwurf') + ' wiederhergestellt')).catch(fehlerToast);
-async function endgueltigLoeschen(a) {
-  const ok = await bestaetigen('Entwurf endgültig löschen?', html`<p>Der Angebotsentwurf${(a.kunde || {}).name ? ' für ' + a.kunde.name : ''} wird auf allen Geräten endgültig gelöscht. Das lässt sich nicht rückgängig machen.</p><p class="small muted">Festgeschriebene Angebote können nie endgültig gelöscht werden.</p>`, { ok: 'Endgültig löschen', gefahr: true });
-  if (!ok) return false;
-  try { await A.angebotEndgueltigLoeschen(a.id); toast('Entwurf endgültig gelöscht'); return true; } catch (e) { fehlerToast(e); return false; }
-}
-const seitText = a => 'im Papierkorb seit ' + datum(a.entfernt.slice(0, 10)) + (a.entferntGeraet ? ' · ' + a.entferntGeraet : '') + (a.entferntStatus ? ' · Status damals: ' + a.entferntStatus : '');
-
-// Papierkorb: zusammengeklappt unter der Liste – alle Angebote (auch Entwürfe), jederzeit wiederherstellbar
-function Papierkorb({ c }) {
-  const [offen, setOffen] = useState(false);
-  const l = sortiereBelege(c.angeboteEntfernt);
-  return html`<div class="entfernt-bereich">
-    <div class="mehr-anzeigen"><button class="btn sm ghost" aria-expanded=${offen} onClick=${() => setOffen(!offen)}><${Icon} n=${offen ? 'chevron-up' : 'chevron-down'} cls="klein" /><${Icon} n="trash-2" cls="klein" />Papierkorb (${l.length})</button></div>
-    ${offen && html`<div class="karte"><ul class="liste entfernt-liste">${l.map(a => html`<li class="listzeile" key=${a.id}>
-      <a class="grow" href=${'#/angebote/' + a.id}><div class="titel truncate">${(a.kunde || {}).name || ((c.kunden || []).find(k => k.id === a.kundeId) || {}).name || 'Kein Kunde'}</div><div class="unter num">${a.nr || 'Entwurf'} · ${seitText(a)}</div></a>
-      <div class="row">${!a.nr && html`<button class="btn sm ghost" aria-label="Entwurf endgültig löschen" title="Endgültig löschen" onClick=${() => endgueltigLoeschen(a)}><${Icon} n="trash-2" cls="klein" /></button>`}
-      <button class="btn sm" onClick=${() => wiederherstellen(a)}><${Icon} n="archive-restore" cls="klein" />Wiederherstellen</button></div></li>`)}</ul></div>`}
-  </div>`;
-}
-
-function PapierkorbHinweis({ a }) {
-  return html`<div style="margin-bottom:var(--s-4)"><${Hinweis} ton="warn" icon="trash-2"><b>Im Papierkorb</b> seit ${datum(a.entfernt.slice(0, 10))}${a.entferntGeraet ? ' (Gerät: ' + a.entferntGeraet + ')' : ''}${a.entferntStatus ? ' · Status damals: ' + a.entferntStatus : ''}. Das Angebot erscheint in keiner Liste, bleibt aber vollständig erhalten.
-    <div class="row wrap" style="margin-top:8px"><button class="btn sm" onClick=${() => wiederherstellen(a)}><${Icon} n="archive-restore" cls="klein" />Wiederherstellen</button>
-    ${!a.nr && html`<button class="btn sm danger" onClick=${async () => { if (await endgueltigLoeschen(a)) geheZu('angebote', true); }}><${Icon} n="trash-2" cls="klein" />Endgültig löschen</button>`}</div><//></div>`;
-}
+const PapierkorbHinweis = ({ a }) => html`<${PapierkorbBanner} typ="ANG" b=${a} zurueck="angebote" />`;
 
 export function AngebotSeite({ id }) {
   const { c } = useDaten();

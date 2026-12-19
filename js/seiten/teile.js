@@ -5,6 +5,8 @@ import { ctx } from '../zustand.js';
 import * as G from '../geschaeft.js';
 import * as A from '../aktionen.js';
 import { pdfArt, ART_TEXT } from '../original.js';
+import { rechnungEntfernenFragen } from './papierkorb.js';
+const L = globalThis.Logik;
 
 // PDF eines Belegs teilen / ansehen / herunterladen (Original bzw. gesicherte Rekonstruktion aus dem Speicher, sonst neu erzeugt)
 export function pdfMachen(typ, b, was) {
@@ -179,11 +181,12 @@ export function BelegListe({ typ, zeilen, c, leer, kompakt }) {
   if (!zeilen.length) return leer || html`<${Leer} icon=${typ === 'RE' ? 'receipt-euro' : 'file-pen-line'} titel="Keine Belege" />`;
   const pfad = typ === 'RE' ? 'rechnungen/' : 'angebote/';
   const info = b => typ === 'RE' ? G.reInfo(c, b) : G.angInfo(c, b);
-  const posText = b => (G.aktivePos(b)[0] || {}).text || '';
-  const kannWeg = b => (typ === 'ANG' ? entfernbar(typ, b, c) : loeschbar(b));
+  // Anzeige wie im PDF: Platzhalter [Monat]/[Monatsname] aufgelöst (nur Darstellung, gespeicherter Text bleibt unverändert)
+  const posText = b => { const t = (G.aktivePos(b)[0] || {}).text || ''; if (!/\[Monat/.test(t)) return t; return typ === 'RE' ? L.platzhalterRechnung(t, b.von || b.datum || L.heute()) : L.platzhalterAngebot(t); };
+  const kannWeg = b => (typ === 'ANG' ? entfernbar(typ, b, c) : loeschbar(b) || (!!b.nr && !A.rechnungEntfernbar(c, b)));
   const mitLoeschen = !kompakt && zeilen.some(kannWeg);
-  const loeschen = b => (typ === 'ANG' ? angebotEntfernenFragen(b) : entwurfLoeschenFragen(typ, b));
-  const wegText = () => (typ === 'ANG' ? 'In den Papierkorb: ' : 'Entwurf löschen: ');
+  const loeschen = b => (typ === 'ANG' ? angebotEntfernenFragen(b) : b.nr ? rechnungEntfernenFragen(b) : entwurfLoeschenFragen(typ, b));
+  const wegText = b => (typ === 'ANG' || (b && b.nr) ? 'In den Papierkorb: ' : 'Entwurf löschen: ');
   return html`
     <div class="tabelle-wrap nur-desktop"><table class=${'tabelle' + (kompakt ? ' kompakt' : '')}>
       <thead><tr><th>Nummer</th><th>${kompakt ? 'Objekt / Leistung' : 'Kunde / Leistung'}</th><th>Datum</th>${kompakt ? '' : typ === 'RE' ? html`<th class="spalte-neben">Fällig</th>` : html`<th class="spalte-neben">Gültig bis</th>`}<th class="rechts">Betrag</th>${typ === 'RE' && !kompakt && html`<th class="rechts spalte-neben">Offen</th>`}<th>Status</th>${mitLoeschen && html`<th class="aktion-zelle"><span class="sr-only">Aktionen</span></th>`}</tr></thead>
@@ -194,7 +197,7 @@ export function BelegListe({ typ, zeilen, c, leer, kompakt }) {
         <td class="rechts num nowrap">${typ === 'RE' ? euro(i.gesamt) : i.hauptText}</td>
         ${typ === 'RE' && !kompakt && html`<td class="rechts num spalte-neben">${i.offen > 0 ? html`<span class="medium">${euro(i.offen)}</span>` : html`<span class="subtle">–</span>`}</td>`}
         <td><${StatusBadge} s=${i.status} /></td>
-        ${mitLoeschen && html`<td class="aktion-zelle">${kannWeg(b) && html`<button class="btn ghost icon-only sm zeile-loeschen" aria-label=${wegText(b) + (i.kunde.name || 'ohne Kunde')} title=${typ === 'ANG' ? 'In den Papierkorb' : 'Entwurf löschen'}
+        ${mitLoeschen && html`<td class="aktion-zelle">${kannWeg(b) && html`<button class="btn ghost icon-only sm zeile-loeschen" aria-label=${wegText(b) + (i.kunde.name || 'ohne Kunde')} title=${typ === 'ANG' || b.nr ? 'In den Papierkorb' : 'Entwurf löschen'}
           onClick=${e => { e.stopPropagation(); loeschen(b); }}><${Icon} n="trash-2" cls="klein" /></button>`}</td>`}</tr>`; })}</tbody></table></div>
     <div class="liste nur-mobil">${zeilen.map(b => { const i = info(b);
       const inhalt = html`<div class="grow"><div class="titel truncate">${i.kunde.name || 'Kein Kunde'}</div><div class="unter truncate num">${b.nr || 'Entwurf'} · ${datumKurz(b.datum)}${b.objekt ? ' · ' + b.objekt : ''}</div></div>

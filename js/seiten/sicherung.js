@@ -26,11 +26,11 @@ function PdfArchivKarte({ c }) {
   return html`<${Karte} titel="PDF-Archiv" icon="shield-check">
     <div class="stack eng">
       <p class="small">Ab sofort wird beim Festschreiben jeder Rechnung und jedes Angebots das <b>Original-PDF</b> gespeichert – mit SHA-256-Prüfwert, auf diesem Gerät, in der zentralen Ablage und in jeder Backup-Datei. Ohne gesichertes Original wird nicht festgeschrieben.</p>
-      <div class="row small"><span class="muted grow">Original-PDFs</span><b>${originale}</b></div>
-      <div class="row small"><span class="muted grow">Gesicherte Rekonstruktionen</span><b>${gesichert}</b></div>
-      <div class="row small"><span class="muted grow">Bisherige Belege ohne gespeicherte Fassung</span><b>${offen}</b></div>
+      <dl class="werte"><div><dt>Original-PDFs</dt><dd>${originale}</dd></div>
+      <div><dt>Gesicherte Rekonstruktionen</dt><dd>${gesichert}</dd></div>
+      <div><dt>Bisherige Belege ohne gespeicherte Fassung</dt><dd>${offen}</dd></div></dl>
       ${offen > 0 && html`<p class="micro muted">Für diese Belege gibt es keine Originaldatei. Beim Öffnen entsteht eine Rekonstruktion aus den gespeicherten Daten (Dateiname „…_Rekonstruktion“).</p>
-        <div><button class="btn" disabled=${!!lauf} onClick=${sichern}><${Icon} n="history" />${lauf ? `Wird gesichert … ${lauf.n} / ${lauf.von}` : 'Als gesicherte Rekonstruktion ablegen'}</button></div>`}
+        <button class="btn voll mehrzeilig" disabled=${!!lauf} onClick=${sichern}><${Icon} n="history" />${lauf ? `Wird gesichert … ${lauf.n} / ${lauf.von}` : 'Als gesicherte Rekonstruktion ablegen'}</button>`}
     </div>
   <//>`;
 }
@@ -226,9 +226,9 @@ export function SicherungSeite() {
       <${Karte} titel="Backup-Datei" icon="file-down">
         <div class="stack">
           <p class="small">Vollständige Sicherung aller Daten inkl. Logo, Einstellungen, Zahlungen und Original-Dokumente als eine Datei. Auf dem iPhone über „Teilen → In Dateien sichern“, am PC als Download. Die App speichert nie selbst in iCloud.</p>
-          <div class="row small"><span class="muted grow">Letztes Backup</span><b>${meta.letztesBackup ? zeit(meta.letztesBackup) : 'noch keins'}</b></div>
-          <div class="row small"><span class="muted grow">Änderungen seitdem</span><b>${meta.aenderungen}</b></div>
-          <div class="row wrap"><button class="btn primary" onClick=${async () => { await backupExportieren(); neuLaden(); }}><${Icon} n="download" />Backup jetzt erstellen</button>
+          <dl class="werte"><div><dt>Letztes Backup</dt><dd>${meta.letztesBackup ? zeit(meta.letztesBackup) : 'noch keins'}</dd></div>
+          <div><dt>Änderungen seitdem</dt><dd>${meta.aenderungen}</dd></div></dl>
+          <div class="knopf-reihe"><button class="btn primary" onClick=${async () => { await backupExportieren(); neuLaden(); }}><${Icon} n="download" />Backup jetzt erstellen</button>
             <button class="btn" onClick=${() => backupImportieren(neuLaden)}><${Icon} n="upload" />Backup einspielen</button>
             <button class="btn ghost" onClick=${angeboteAusBackup}><${Icon} n="archive-restore" />Einzelne Angebote aus Backup</button></div>
           <p class="micro muted">Auch Backups der bisherigen App (Derletal_Backup_…json) können eingespielt werden.</p>
@@ -238,9 +238,9 @@ export function SicherungSeite() {
       ${S.ordnerMoeglich() && html`<${Karte} titel="Sicherungsordner am PC" icon="folder-open">
         <div class="stack">
           <p class="small">Am PC (Chrome/Edge) legt die App automatisch einmal täglich eine Backup-Datei in einem Ordner Ihrer Wahl ab – z. B. in einem OneDrive- oder USB-Ordner.</p>
-          ${ordner ? html`<div class="row small"><span class="muted grow">Ordner</span><b>${ordner.name}</b></div><div class="row small"><span class="muted grow">Letzte Sicherung</span><b>${zeit(ordnerInfo.letzte)}</b></div>
+          ${ordner ? html`<dl class="werte"><div><dt>Ordner</dt><dd>${ordner.name}</dd></div><div><dt>Letzte Sicherung</dt><dd>${zeit(ordnerInfo.letzte)}</dd></div></dl>
             ${ordnerInfo.recht !== 'granted' && html`<${Hinweis} ton="warn">Der Browser fragt nach dem Neustart erneut nach dem Zugriff. Bitte „Jetzt sichern“ antippen und „Bei jedem Besuch erlauben“ wählen.<//>`}
-            <div class="row wrap"><button class="btn primary" onClick=${ordnerJetzt}><${Icon} n="folder-sync" />Jetzt sichern</button><button class="btn" onClick=${ordnerWaehlen}>Anderen Ordner wählen</button><button class="btn ghost" onClick=${async () => { await S.ordnerEntfernen(); neuLaden(); }}>Entfernen</button></div>`
+            <div class="knopf-reihe"><button class="btn primary" onClick=${ordnerJetzt}><${Icon} n="folder-sync" />Jetzt sichern</button><button class="btn" onClick=${ordnerWaehlen}>Anderen Ordner wählen</button><button class="btn ghost" onClick=${async () => { await S.ordnerEntfernen(); neuLaden(); }}>Entfernen</button></div>`
             : html`<div><button class="btn primary" onClick=${ordnerWaehlen}><${Icon} n="folder-open" />Ordner wählen</button></div>`}
         </div>
       <//>`}
@@ -253,10 +253,10 @@ export function SicherungSeite() {
       <//>
       <${Karte} titel="Speicher auf diesem Gerät" icon="database-backup">
         ${speicher && html`<div class="stack eng">
-          ${speicher.usage != null && html`<div class="row small"><span class="muted grow">Belegt</span><b>${mb(speicher.usage)}${speicher.quota ? ' von ' + mb(speicher.quota) : ''}</b></div>
+          ${speicher.usage != null && html`<dl class="werte"><div><dt>Belegt</dt><dd>${mb(speicher.usage)}${speicher.quota ? ' von ' + mb(speicher.quota) : ''}</dd></div></dl>
             ${speicher.quota ? html`<div class="balken"><span style=${`width:${Math.max(1, ant)}%`}></span></div>` : ''}`}
           <p class="small muted">${speicher.persist ? 'Dauerhafter Speicher ist aktiv – der Browser löscht die Daten nicht bei Speicherknappheit.' : 'Der Browser könnte die Daten bei Speicherknappheit löschen. Darum: Synchronisierung oder regelmäßig Backup.'}</p>
-          <div class="row small"><span class="muted grow">Inhalt</span><span>${c.kunden.length} Kunden · ${c.leistungen.length} Leistungen · ${c.rechnungen.length} Rechnungen · ${c.angebote.length} Angebote · ${c.vertraege.length} Verträge</span></div>
+          <p class="micro muted werte-titel">Inhalt</p><dl class="werte"><div><dt>Kunden</dt><dd>${c.kunden.length}</dd></div><div><dt>Leistungen</dt><dd>${c.leistungen.length}</dd></div><div><dt>Rechnungen</dt><dd>${c.rechnungen.length}</dd></div><div><dt>Angebote</dt><dd>${c.angebote.length}</dd></div><div><dt>Verträge</dt><dd>${c.vertraege.length}</dd></div></dl>
         </div>`}
       <//>
     </div>

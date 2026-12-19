@@ -51,7 +51,7 @@ export function ObjektSeite({ id }) {
   const o = G.objektVon(c, id);
   if (!o) return html`<div class="seite"><${Leer} icon="building-2" titel="Objekt nicht gefunden" aktion=${html`<a class="btn" href="#/objekte">Zu den Objekten</a>`} /></div>`;
   const k = o.kunde;
-  const rechnungen = sortiereBelege(c.rechnungen.filter(b => G.gehoertZuObjekt(b, o)));
+  const rechnungen = sortiereBelege(c.rechnungenAktiv.filter(b => G.gehoertZuObjekt(b, o)));
   const angebote = sortiereBelege(c.angebote.filter(b => G.gehoertZuObjekt(b, o)));
   const vertraege = c.vertraege.filter(v => v.objektId === o.id);
   const bearbeiten = async () => {

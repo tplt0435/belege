@@ -1,6 +1,6 @@
 // Einstellungen: Unternehmen, Logo, Bank & Steuer, Nummernkreise, Texte, Darstellung
 import { html, Icon, useState, useEffect, useRef, useStore, euro } from '../kern.js';
-import { Karte, Hinweis, SeitenKopf, Text, Bereich, Zahl, Schalter, Feld, app, setzeTheme, setzeMaterial, toast, fehlerToast, bestaetigen, useAutoSpeichern } from '../ui.js';
+import { Karte, Hinweis, SeitenKopf, Reiter, Text, Bereich, Zahl, Schalter, Feld, app, setzeTheme, setzeMaterial, toast, fehlerToast, bestaetigen, useAutoSpeichern } from '../ui.js';
 import { useDaten, ctx } from '../zustand.js';
 import * as G from '../geschaeft.js';
 import * as A from '../aktionen.js';
@@ -72,7 +72,7 @@ export function Einstellungen() {
 
   return html`<div class="seite schmal">
     <${SeitenKopf} titel="Einstellungen" untertitel="Änderungen werden automatisch gespeichert und mit Ihren Geräten abgeglichen." />
-    <div class="tabs" role="tablist" style="margin-bottom:var(--s-4)">${TABS.map(([t, x]) => html`<button role="tab" aria-selected=${tab === t} onClick=${() => setTab(t)}>${x}</button>`)}</div>
+    <${Reiter} label="Bereiche der Einstellungen" wert=${tab} onChange=${setTab} werte=${TABS} />
     ${verringert && html`<div style="margin-bottom:var(--s-4)"><${Hinweis} ton="warn">Ein Nummernkreis wurde verringert – noch nicht gespeichert. <button class="link" onClick=${verringernBestaetigen}>Bestätigen und speichern</button><//></div>`}
     <div class="stack">
       ${tab === 'firma' && html`

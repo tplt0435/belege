@@ -106,7 +106,7 @@ export function datensatz3(store, basis, lokal, fern, konflikte) {
       if (fern && fern.nr && lokal && lokal.nr && fern.nr !== lokal.nr) k.push({ pfad: ['nr'], art: 'nummer', lokal: klon(lokal), fern: klon(fern), basis: klon(basis) });
     }
   }
-  if (store === 'angebote' && erg) papierkorbZusammen(erg, [basis, lokal, fern], k);
+  if ((store === 'angebote' || store === 'rechnungen') && erg) papierkorbZusammen(erg, [basis, lokal, fern], k);
   for (const x of k) konflikte.push(Object.assign({ store }, x));
   return erg;
 }
@@ -115,6 +115,48 @@ export function datensatz3(store, basis, lokal, fern, konflikte) {
    Wert aus Basis, eigenem und zentralem Stand – ein fehlender Wert (älterer Datenstand, älteres Backup, Statusänderung auf einem
    anderen Gerät) kann eine Markierung nie entfernen. Im Papierkorb liegt ein Angebot, wenn „entfernt“ jünger ist als
    „wiederhergestellt“. Gerät und Status der Löschung gehören zur jüngsten Löschung. */
+/* Endgültige Löschungen (v3.2): Register „geloescht“ in meta – Schlüssel „store/id“ → { z: Zeitpunkt, nr }.
+   Es wächst nur: beim Abgleich und beim Einspielen eines Backups wird es vereinigt (auch mit der Basis), und Datensätze,
+   die darin stehen, werden nie wieder angelegt – weder durch einen älteren Stand noch durch ein anderes Gerät. */
+export const loeschSchluessel = (s, id) => s + '/' + id;
+// Register-Einträge: { z, nr, endgueltig?, aufgehoben? }. Vereinigung über alle Stände; frühestes z gilt.
+// Ein „aufgehoben“ (Löschung verworfen, weil der Beleg inzwischen geschützt oder bearbeitet ist) gewinnt immer.
+export function loeschRegister(...staende) {
+  const out = {};
+  for (const x of staende) { const w = x && (x.wert || x); if (!w || typeof w !== 'object') continue;
+    for (const [k, v] of Object.entries(w)) { if (k === 'id' || k === 'wert' || !v || typeof v !== 'object') continue;
+      const a = out[k];
+      if (!a) { out[k] = Object.assign({}, v); continue; }
+      const n = Object.assign({}, v.z && (!a.z || v.z < a.z) ? v : a);
+      const auf = [a.aufgehoben, v.aufgehoben].filter(Boolean).sort().pop();
+      if (auf) n.aufgehoben = auf; else delete n.aufgehoben;
+      if (a.endgueltig || v.endgueltig) n.endgueltig = true;
+      out[k] = n; } }
+  return out;
+}
+export const loeschAktiv = e => !!(e && !e.aufgehoben);
+export const heuteLokal = () => { const d = new Date(); return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); };
+// Darf ein Registereintrag angewendet werden? Nie gegen festgeschriebene, noch aufbewahrungspflichtige Belege
+// (auch nicht, wenn ein anderes Gerät den Entwurf inzwischen festgeschrieben hat). Ein normal gelöschter Entwurf
+// (ohne „endgueltig“) gilt nicht, wenn die andere Seite ihn seit dem letzten Abgleich bearbeitet hat – dann
+// entscheidet der übliche Abgleich (mit Hinweis unter „Abweichungen“), wie in v3.1.
+export function loeschungGilt(e, basis, fassungen, heute = heuteLokal()) {
+  if (!loeschAktiv(e)) return false;
+  for (const v of fassungen) if (v && v.nr && !endgueltigLoeschbar(v, heute)) return false;
+  if (!e.endgueltig && basis) for (const v of fassungen) if (v && JSON.stringify(v) !== JSON.stringify(basis)) return false;
+  return true;
+}
+/* Aufbewahrung: festgeschriebene Rechnungen, Stornorechnungen und Angebote bleiben bis zum Ende des 8. Kalenderjahres nach dem
+   Belegdatum endgültig geschützt (§ 147 AO, § 14b UStG – vorsichtig für alle Belegarten mit Nummer, auch nachträglich erfasste).
+   Entwürfe (ohne Nummer) unterliegen keiner Aufbewahrungspflicht. Fehlt das Datum, bleibt der Beleg geschützt. */
+export const AUFBEWAHRUNG_JAHRE = 8;
+export function aufbewahrtBis(b) {
+  if (!b || !b.nr) return null;
+  const j = parseInt(String(b.datum || '').slice(0, 4), 10);
+  return j > 1900 ? (j + AUFBEWAHRUNG_JAHRE) + '-12-31' : '9999-12-31';
+}
+export const endgueltigLoeschbar = (b, heute) => !!b && imPapierkorb(b) && (!b.nr || aufbewahrtBis(b) < heute);
+
 export const PAPIERKORB_FELDER = ['entfernt', 'wiederhergestellt', 'entferntGeraet', 'entferntStatus'];
 export const imPapierkorb = b => !!(b && b.entfernt && (!b.wiederhergestellt || b.entfernt > b.wiederhergestellt));
 export function papierkorbZusammen(erg, fassungen, k) {
@@ -138,13 +180,20 @@ export function papierkorbZusammen(erg, fassungen, k) {
 export function zusammenfuehren(basis, lokal, fern) {
   basis = basis || {}; lokal = lokal || {}; fern = fern || {};
   const stand = {}, konflikte = [];
+  const tot = loeschRegister((basis.meta || {}).geloescht, (lokal.meta || {}).geloescht, (fern.meta || {}).geloescht);
   for (const s of DATEN.concat('meta')) {
     const B = basis[s] || {}, Lc = lokal[s] || {}, F = fern[s] || {};
     stand[s] = {};
     for (const id of new Set([...Object.keys(B), ...Object.keys(Lc), ...Object.keys(F)])) {
       const ks = [];
       let v;
+      const sl = s !== 'meta' && loeschSchluessel(s, id);
+      if (sl && loeschAktiv(tot[sl])) {
+        if (loeschungGilt(tot[sl], B[id], [Lc[id], F[id]])) continue;   // endgültig gelöscht: kommt nie zurück
+        tot[sl] = Object.assign({}, tot[sl], { aufgehoben: new Date().toISOString() });   // Beleg geschützt/bearbeitet → bleibt
+      }
       if (s === 'meta' && id === 'nummern') v = nummern3(B[id], Lc[id], F[id]);
+      else if (s === 'meta' && id === 'geloescht') v = Object.keys(tot).length ? { id: 'geloescht', wert: tot } : undefined;
       else v = datensatz3(s, B[id], Lc[id], F[id], ks);
       for (const x of ks) konflikte.push(Object.assign({ id }, x));
       if (v !== undefined) stand[s][id] = v;

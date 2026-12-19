@@ -147,6 +147,45 @@ export function Segment({ werte, wert, onChange, label }) {
     ${werte.map(([k, t, n]) => html`<button type="button" aria-pressed=${wert === k} onClick=${() => onChange(k)}>${t}${n != null && n !== '' && html`<span class="zaehler">${n}</span>`}</button>`)}
   </div>`;
 }
+// FilterLeiste: einheitliche Filter-Chips für alle Listen (Rechnungen, Angebote, Kunden, Leistungen, Verträge,
+// Papierkorb). Waagerecht scrollbar, gleiche Höhe/Radius/Typografie überall; Zähler optional.
+// Waagerecht scrollende Leisten: Randverlauf nur, wenn wirklich Inhalt verdeckt ist; gewählte Option sichtbar halten.
+function useUeberlauf(wert) {
+  const ref = useRef();
+  useEffect(() => {
+    const el = ref.current; if (!el) return;
+    const pruefen = () => {
+      const rest = el.scrollWidth - el.clientWidth - el.scrollLeft;
+      el.classList.toggle('rand-rechts', rest > 2); el.classList.toggle('rand-links', el.scrollLeft > 2);
+    };
+    const a = el.querySelector('[aria-pressed="true"], [aria-selected="true"]');
+    if (a && (a.offsetLeft + a.offsetWidth > el.scrollLeft + el.clientWidth || a.offsetLeft < el.scrollLeft)) el.scrollLeft = a.offsetLeft - 16;
+    pruefen(); el.addEventListener('scroll', pruefen, { passive: true });
+    const ro = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(pruefen) : null; ro && ro.observe(el);
+    return () => { el.removeEventListener('scroll', pruefen); ro && ro.disconnect(); };
+  }, [wert]);
+  return ref;
+}
+export function FilterLeiste({ werte, wert, onChange, label = 'Filter' }) {
+  const ref = useUeberlauf(wert);
+  return html`<div class="filterleiste" role="group" aria-label=${label} ref=${ref}>
+    ${werte.map(([k, t, n]) => html`<button type="button" class="filter-chip" aria-pressed=${wert === k} onClick=${() => onChange(k)}>${t}${n != null && n !== '' && html`<span class="zaehler">${n}</span>`}</button>`)}
+  </div>`;
+}
+// Reiter: Abschnitte einer Seite (Kundenakte, Einstellungen) – gleiche Optik wie die FilterLeiste
+export function Reiter({ werte, wert, onChange, label = 'Abschnitte' }) {
+  const ref = useUeberlauf(wert);
+  // Pfeiltasten / Pos1 / Ende wechseln den Reiter (WAI-ARIA Tabs); nur der gewählte Reiter ist per Tab erreichbar
+  const taste = e => {
+    const i = werte.findIndex(([k]) => k === wert); let j = i;
+    if (e.key === 'ArrowRight') j = (i + 1) % werte.length; else if (e.key === 'ArrowLeft') j = (i - 1 + werte.length) % werte.length;
+    else if (e.key === 'Home') j = 0; else if (e.key === 'End') j = werte.length - 1; else return;
+    e.preventDefault(); onChange(werte[j][0]); requestAnimationFrame(() => { const b = ref.current && ref.current.querySelectorAll('[role="tab"]')[j]; b && b.focus(); });
+  };
+  return html`<div class="tabs" role="tablist" aria-label=${label} ref=${ref} onKeyDown=${taste}>
+    ${werte.map(([k, t, n]) => html`<button type="button" role="tab" aria-selected=${wert === k} tabindex=${wert === k ? 0 : -1} onClick=${() => onChange(k)}>${t}${n != null && n !== '' && n !== 0 && html`<span class="zaehler">${n}</span>`}</button>`)}
+  </div>`;
+}
 export function Karte({ titel, untertitel, aktionen, children, cls = '', eng, icon }) {
   return html`<section class=${'karte ' + cls}>
     ${(titel || aktionen) && html`<div class="karte-kopf">${icon && html`<span class="icon-box"><${Icon} n=${icon} /></span>`}<div class="grow"><h3>${titel}</h3>${untertitel && html`<div class="small muted">${untertitel}</div>`}</div>${aktionen}</div>`}

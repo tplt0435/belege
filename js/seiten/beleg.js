@@ -32,7 +32,7 @@ export function BelegEditor({ typ, id }) {
     if (gespeichert && !auto.offen() && ohne(gespeichert) !== ohne(bRef.current)) { const n = G.klon(gespeichert); auto.uebernehmen(n); setB(n); }
   }, [gespeichert && gespeichert.geaendert, gespeichert && gespeichert.festschreibenAngefordert]);
   // Leere, nie ausgefüllte Entwürfe beim Verlassen entfernen
-  useEffect(() => () => { setTimeout(async () => { const x = ctx()[re ? 'rechnungen' : 'angebote'].find(y => y.id === id); if (x && !x.nr && leer(x)) A.entwurfLoeschen(typ, id).catch(() => {}); }, 400); }, []);
+  useEffect(() => () => { setTimeout(async () => { const x = ctx()[re ? 'rechnungen' : 'angebote'].find(y => y.id === id); if (x && !x.nr && leer(x)) A.entwurfLoeschen(typ, id, { still: true }).catch(() => {}); }, 400); }, []);
 
   if (!b) return null;
   const setze = t => setB(alt => ({ ...alt, ...(typeof t === 'function' ? t(alt) : t) }));

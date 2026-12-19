@@ -120,7 +120,7 @@ export function Uebersicht() {
           </div></section>`}
         <section class="karte">
           <div class="karte-kopf"><h2>Zuletzt bearbeitet</h2></div>
-          <ul class="aufgaben">${[...c.rechnungen.map(r => ({ b: r, typ: 'RE' })), ...c.angebote.map(a => ({ b: a, typ: 'ANG' }))]
+          <ul class="aufgaben">${[...c.rechnungenAktiv.map(r => ({ b: r, typ: 'RE' })), ...c.angebote.map(a => ({ b: a, typ: 'ANG' }))]
             .sort((x, y) => String(y.b.geaendert || y.b.erstellt || '').localeCompare(String(x.b.geaendert || x.b.erstellt || ''))).slice(0, 6).map(({ b, typ }) => {
               const i = typ === 'RE' ? G.reInfo(c, b) : G.angInfo(c, b);
               return html`<li class="aufgabe" key=${b.id}><span class=${'aufgabe-icon ' + (typ === 'RE' ? 'info' : 'neutral')}><${Icon} n=${typ === 'RE' ? 'receipt-euro' : 'file-pen-line'} /></span>

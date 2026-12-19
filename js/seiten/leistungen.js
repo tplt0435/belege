@@ -1,6 +1,6 @@
 // Leistungen & Preise (Katalog)
 import { html, Icon, useState, useEffect, euro, abfrage, geheZu } from '../kern.js';
-import { Leer, Karte, SeitenKopf, Segment, Badge, Text, Bereich, Auswahl, Zahl, Schalter, toast, fehlerToast, dialog, bestaetigen } from '../ui.js';
+import { Leer, Karte, SeitenKopf, Segment, FilterLeiste, Badge, Text, Bereich, Auswahl, Zahl, Schalter, toast, fehlerToast, dialog, bestaetigen } from '../ui.js';
 import { useDaten, ctx } from '../zustand.js';
 import * as A from '../aktionen.js';
 
@@ -42,9 +42,9 @@ export function Leistungen() {
     <${SeitenKopf} titel="Leistungen & Preise" untertitel="Katalog für Angebote und Rechnungen. Kundenpreise werden in der Kundenakte gepflegt.">
       <button class="btn primary" onClick=${() => bearbeiten(A.neueLeistung(), true)}><${Icon} n="plus" />Neue Leistung</button>
     <//>
+    <${FilterLeiste} label="Leistungen filtern" wert=${filter} onChange=${setFilter} werte=${[['aktiv', 'Aktiv', c.leistungen.filter(l => l.aktiv !== false).length], ['inaktiv', 'Inaktiv', c.leistungen.filter(l => l.aktiv === false).length], ['alle', 'Alle', c.leistungen.length]]} />
     <div class="werkzeugleiste">
       <div class="suchfeld grow"><${Icon} n="search" cls="klein" /><input class="eingabe" type="search" placeholder="Leistung suchen …" value=${q} onInput=${e => setQ(e.target.value)} aria-label="Leistungen durchsuchen" /></div>
-      <${Segment} label="Filter" wert=${filter} onChange=${setFilter} werte=${[['aktiv', 'Aktiv'], ['inaktiv', 'Inaktiv'], ['alle', 'Alle']]} />
     </div>
     ${!zeilen.length ? html`<div class="karte"><${Leer} icon="list" titel=${c.leistungen.length ? 'Keine Treffer' : 'Noch keine Leistungen'} text="Leistungen mit Einheit und Preis anlegen – im Beleg werden sie per Auswahl übernommen." /></div>`
       : html`<div class="stack">${Object.entries(gruppen).sort((a, b) => a[0].localeCompare(b[0], 'de')).map(([g, l]) => html`<${Karte} titel=${g} eng key=${g}>

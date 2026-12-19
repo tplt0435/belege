@@ -650,3 +650,157 @@ button, a, [role="button"], [role="tab"], summary, label.schalter { touch-action
   .segment button { padding: 0 9px; font-size: 13px; }
   .row.wrap > .btn { max-width: 100%; white-space: normal; height: auto; min-height: 44px; text-align: left; line-height: 20px; padding-block: 10px; }
 }
+
+/* ===== v3.2: Werte-Liste (Bezeichnung links, Wert rechts – bricht statt zu überlappen) ===== */
+.werte { margin: 0; display: grid; }
+.werte > div { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; column-gap: var(--s-3); row-gap: 2px; padding: 9px 0; border-bottom: 1px solid var(--border); font-size: var(--fs-small, 14px); }
+.werte > div:last-child { border-bottom: 0; }
+.werte dt { color: var(--text-muted); min-width: 0; flex: 1 1 10ch; }
+.werte dd { margin: 0 0 0 auto; min-width: 0; font-weight: var(--fw-semibold, 600); font-variant-numeric: tabular-nums; text-align: right; overflow-wrap: anywhere; }
+.werte-titel { margin: var(--s-2) 0 -2px; font-weight: var(--fw-medium); }
+/* Knöpfe dürfen nie aus ihrer Karte ragen; lange Beschriftungen brechen um */
+.karte .btn { max-width: 100%; }
+.btn.mehrzeilig { white-space: normal; height: auto; min-height: var(--control-h); padding-block: 10px; line-height: 1.25; text-align: center; text-wrap: balance; }
+.knopf-reihe { display: flex; flex-wrap: wrap; gap: var(--s-2); }
+@media (max-width: 520px) { .knopf-reihe > .btn { flex: 1 1 100%; } }
+
+/* ===== v3.2: Ein Auswahl-System für Filter, Reiter und Segmente =====
+   Gleiche Spur (gefülltes Feld), gleiche Höhe, Radius, Schrift und gleicher aktiver Zustand (Glas-Kapsel).
+   Filterleiste und Reiter scrollen waagerecht, statt umzubrechen oder zu überlaufen. */
+:root { --wahl-h: 32px; --wahl-pad: 3px; --wahl-fs: 14px; }
+@media (pointer: coarse) { :root { --wahl-h: 36px; } }
+.filterleiste, .tabs, .segment {
+  display: inline-flex; align-items: center; gap: 2px; max-width: 100%;
+  padding: var(--wahl-pad); border: 0; border-radius: 999px; background: var(--feld);
+  overflow-x: auto; scrollbar-width: none; overscroll-behavior-x: contain; vertical-align: middle;
+}
+.filterleiste::-webkit-scrollbar, .tabs::-webkit-scrollbar, .segment::-webkit-scrollbar { display: none; }
+.filterleiste { margin-bottom: var(--s-3); }
+.tabs { margin-bottom: var(--s-4) !important; }
+.filterleiste button, .tabs button, .segment button {
+  flex: 0 0 auto; display: inline-flex; align-items: center; gap: 6px;
+  height: var(--wahl-h); padding: 0 14px; border: 0; border-radius: 999px; background: transparent; box-shadow: none;
+  font-size: var(--wahl-fs); font-weight: 600; line-height: 1; letter-spacing: -.005em; color: var(--text-muted); white-space: nowrap;
+  transition: background-color 160ms var(--ease-out), color 160ms var(--ease-out), box-shadow 160ms var(--ease-out), transform 120ms var(--ease-out);
+}
+.filterleiste button:active, .tabs button:active { transform: scale(.97); }
+@media (hover: hover) and (pointer: fine) {
+  .filterleiste button:hover:not([aria-pressed="true"]), .tabs button:hover:not([aria-selected="true"]) { color: var(--text); background: var(--surface-hover); }
+}
+.filterleiste button[aria-pressed="true"], .tabs button[aria-selected="true"], .segment:not(.mit-anzeiger) button[aria-pressed="true"] {
+  color: var(--text); background: var(--glas-wahl); box-shadow: var(--glas-wahl-schatten);
+}
+.segment.mit-anzeiger button[aria-pressed="true"] { color: var(--text); }
+.segment-anzeiger { top: var(--wahl-pad); bottom: var(--wahl-pad); border-radius: 999px; }
+.tabs button[aria-selected="true"]::after { display: none; }
+.filterleiste .zaehler, .tabs .zaehler, .segment .zaehler {
+  min-width: 20px; height: 20px; padding: 0 6px; display: inline-flex; align-items: center; justify-content: center;
+  border-radius: 999px; font-size: 12px; font-weight: 600; font-variant-numeric: tabular-nums;
+  background: rgba(118, 128, 140, .14); color: var(--text-muted);
+}
+.filterleiste button[aria-pressed="true"] .zaehler, .tabs button[aria-selected="true"] .zaehler, .segment button[aria-pressed="true"] .zaehler { background: var(--primary-soft); color: var(--primary-soft-fg); }
+.filterleiste button:focus-visible, .tabs button:focus-visible, .segment button:focus-visible { outline: 2px solid var(--primary); outline-offset: -2px; }
+.filter-chip { -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; touch-action: manipulation; }
+/* schmale Geräte: Leiste läuft volle Breite, bleibt scrollbar */
+@media (max-width: 559px) { .filterleiste, .tabs { display: flex; width: 100%; } .werkzeugleiste .segment { width: auto; } }
+@media (max-width: 359px) { .filterleiste button, .tabs button, .segment button { padding: 0 11px; font-size: 13px; } }
+@media (prefers-reduced-motion: reduce) { .filterleiste button:active, .tabs button:active { transform: none; } }
+
+/* ===== v3.2: Vorschau/Festschreiben – EINE schwebende Glaskapsel =====
+   Die Leiste selbst ist die Kapsel (kein zweiter Rahmen, kein Pseudo-Element, kein Hintergrundband).
+   Sie sitzt bündig über dem Navigationsbereich (dessen Luft ergibt den Abstand zur Tab-Leiste) – so bleibt
+   kein Spalt, in dem Inhalt als Streifen aufblitzt; der Inhalt scrollt sichtbar hinter der Kapsel durch. */
+@media (max-width: 767px) {
+  .aktionsleiste.nur-mobil {
+    position: sticky; bottom: 0; z-index: 5; display: flex; gap: 6px;
+    margin: 20px 4px 0; padding: 6px; border-radius: 999px; isolation: isolate;
+    background: var(--glas-bg-stark); -webkit-backdrop-filter: var(--glas-filter); backdrop-filter: var(--glas-filter);
+    box-shadow: 0 10px 30px -10px rgba(14, 40, 70, .28), 0 2px 6px -2px rgba(14, 40, 70, .12),
+      inset 0 1px 0 var(--glas-rand), inset 0 0 0 .5px var(--glas-kante);
+    transition: opacity 180ms var(--ease-out), transform 220ms var(--ease-out);
+  }
+  .aktionsleiste.nur-mobil::before, .aktionsleiste.nur-mobil::after { content: none; display: none; }
+  .aktionsleiste.nur-mobil .btn { flex: 1 1 0; min-width: 0; height: 48px; border-radius: 999px; font-size: 16px; font-weight: 600; }
+  .aktionsleiste.nur-mobil .btn:not(.primary) { background: transparent; border-color: transparent; box-shadow: none; color: var(--text); }
+  .aktionsleiste.nur-mobil .btn.primary { box-shadow: 0 6px 16px -6px color-mix(in srgb, var(--primary) 70%, transparent), inset 0 1px 0 rgba(255, 255, 255, .22); }
+  /* Beim Tippen in ein Textfeld tritt die Kapsel zurück (die Tastatur braucht den Platz) */
+  .seite:has(input:not([type="checkbox"]):not([type="radio"]):focus, textarea:focus) > .aktionsleiste.nur-mobil { opacity: 0; transform: translateY(12px); pointer-events: none; }
+}
+@media (max-width: 767px) and (prefers-color-scheme: dark) {
+  .aktionsleiste.nur-mobil { box-shadow: 0 12px 30px -10px rgba(0, 0, 0, .6), 0 2px 6px -2px rgba(0, 0, 0, .4), inset 0 1px 0 var(--glas-rand), inset 0 0 0 .5px var(--glas-kante); }
+}
+:root[data-material="deckend"] .aktionsleiste.nur-mobil { background: var(--scheibe-voll); -webkit-backdrop-filter: none; backdrop-filter: none; }
+@media (prefers-reduced-transparency: reduce) { .aktionsleiste.nur-mobil { background: var(--surface); -webkit-backdrop-filter: none; backdrop-filter: none; } }
+@media (prefers-reduced-motion: reduce) { .aktionsleiste.nur-mobil { transition: opacity 160ms linear; transform: none !important; } }
+/* Tab-Reihe mobil: als Spur, ohne Randmaske (Spur zeigt selbst die Grenze) */
+@media (max-width: 767px) { .tabs { padding-right: var(--wahl-pad); margin-right: 0; -webkit-mask-image: none; mask-image: none; } }
+/* Randverlauf nur bei verdecktem Inhalt (Klassen setzt useUeberlauf) */
+.filterleiste.rand-rechts, .tabs.rand-rechts { -webkit-mask-image: linear-gradient(to right, #000 calc(100% - 32px), transparent); mask-image: linear-gradient(to right, #000 calc(100% - 32px), transparent); }
+.filterleiste.rand-links, .tabs.rand-links { -webkit-mask-image: linear-gradient(to left, #000 calc(100% - 32px), transparent); mask-image: linear-gradient(to left, #000 calc(100% - 32px), transparent); }
+.filterleiste.rand-links.rand-rechts, .tabs.rand-links.rand-rechts { -webkit-mask-image: linear-gradient(to right, transparent, #000 32px, #000 calc(100% - 32px), transparent); mask-image: linear-gradient(to right, transparent, #000 32px, #000 calc(100% - 32px), transparent); }
+
+/* ===== v3.2: Papierkorb ===== */
+.korb-liste .korb-zeile { display: flex; align-items: center; gap: 12px; padding: 12px 14px 12px 18px; min-height: 68px; }
+.korb-ziel { flex: 1 1 auto; min-width: 0; display: flex; align-items: center; gap: 12px; color: inherit; text-decoration: none; }
+.korb-ziel .titel { font-weight: 600; letter-spacing: -0.012em; }
+.korb-ziel .unter { font-size: 13px; color: var(--text-muted); margin-top: 2px; }
+.korb-ziel .wert { flex: none; display: flex; flex-direction: column; align-items: flex-end; gap: 4px; text-align: right; }
+.korb-art { flex: none; }
+.korb-art.re { background: linear-gradient(180deg, #2E86D1, #0064AF); color: #fff; }
+.korb-art.ang { background: linear-gradient(180deg, #5A6CE0, #3D4FC2); color: #fff; }
+.korb-schutz { display: inline-flex; align-items: center; gap: 4px; font-size: 12px; font-weight: 500; color: var(--text-muted); white-space: nowrap; font-variant-numeric: tabular-nums; }
+.korb-schutz .icon { width: 13px; height: 13px; }
+.korb-aktionen { flex: none; display: flex; align-items: center; gap: 8px; }
+.korb-aktionen > .korb-schutz, .korb-aktionen > .badge { margin-right: 4px; }
+.korb-fuss { display: flex; gap: 10px; align-items: flex-start; margin: var(--s-4) 4px 0; color: var(--text-muted); }
+.korb-fuss > .icon { flex: none; margin-top: 2px; color: var(--ok, #1F8A4C); }
+.korb-fuss p { margin: 0; max-width: 72ch; }
+@media (max-width: 599px) {
+  /* iPhone: Aktionen in eigener Zeile unter dem Beleg, rechtsbündig – nichts wird abgeschnitten */
+  .korb-liste .korb-zeile { flex-wrap: wrap; row-gap: 8px; padding: 12px 16px; }
+  .korb-ziel { flex-basis: 100%; }
+  .korb-aktionen { margin-left: 52px; flex: 1 1 auto; justify-content: space-between; }
+  .korb-aktionen .btn.sm { height: 34px; }
+}
+/* Verweis am Listenende */
+.papierkorb-verweis { display: flex; align-items: center; gap: 10px; margin-top: var(--s-3); padding: 0 14px 0 16px; min-height: 48px;
+  border-radius: var(--r-scheibe, 18px); background: var(--scheibe); box-shadow: var(--scheibe-tiefe), var(--scheibe-kante); color: var(--text); text-decoration: none; font-weight: 500; }
+.papierkorb-verweis > .icon:first-child { color: var(--text-muted); }
+.papierkorb-verweis .zaehler { min-width: 22px; height: 22px; padding: 0 7px; display: inline-flex; align-items: center; justify-content: center; border-radius: 999px; font-size: 12px; font-weight: 600; background: rgba(118, 128, 140, .14); color: var(--text-muted); font-variant-numeric: tabular-nums; }
+.papierkorb-verweis:active { transform: scale(.99); }
+@media (hover: hover) and (pointer: fine) { .papierkorb-verweis:hover { background: var(--surface-hover); } }
+/* Banner im Beleg und Aktion am Ende der Detailseite */
+.papierkorb-banner { margin-bottom: var(--s-4); }
+.papierkorb-banner .btn { margin-top: 10px; }
+.papierkorb-aktion { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s-3); margin-top: var(--s-5); padding-top: var(--s-5); border-top: .5px solid var(--trenner, var(--border)); }
+.papierkorb-aktion .small { flex: 1 1 22ch; }
+@media (max-width: 767px) { .papierkorb-aktion .btn { width: 100%; } }
+/* Auswahlzeile im Dialog (Checkbox + zweizeiliger Text) */
+.auswahl-zeile { display: flex; gap: 12px; align-items: flex-start; padding: 12px 14px; border-radius: 14px; background: var(--feld); cursor: pointer; }
+.auswahl-zeile input { flex: none; width: 20px; height: 20px; margin: 1px 0 0; accent-color: var(--primary); }
+
+/* ===== v3.2: Nacharbeit nach Design-Review ===== */
+/* Tablet-Schiene (768–1199px): Gruppenüberschriften als feine Trenner statt abgeschnittener Wörter */
+@media (min-width: 768px) and (max-width: 1199px) {
+  .sidebar .nav-gruppe { font-size: 0; line-height: 0; color: transparent; overflow: hidden; height: .5px; padding: 0; margin: 10px 14px; background: var(--trenner, var(--border)); }
+  .sidebar .nav-gruppe:first-child { display: none; }
+}
+/* Tab-Leiste bis 379px: Beschriftung passt vollständig (360er Android, iPhone mini mit großer Schrift) */
+@media (max-width: 379px) {
+  .tab-text { font-size: 10px; letter-spacing: -.015em; }
+  .tabbar [aria-current="page"] .tab-text { font-weight: var(--fw-medium); }
+}
+/* Kennzahlen der Kundenakte: auf schmalen Geräten darf die Beschriftung umbrechen statt abgeschnitten zu werden */
+@media (max-width: 389px) {
+  .kpi-raster.drei .kpi { padding: 2px 10px; }
+  .kpi-raster.drei .kpi-label { white-space: normal; overflow: visible; text-overflow: clip; line-height: 1.2; font-size: 12px; hyphens: auto; }
+  .kpi-raster.drei .kpi-wert { font-size: 17px; }
+}
+/* Aktionskapsel bis 359px: Symbole aus, Schrift etwas kleiner – beide Beschriftungen vollständig mit Innenabstand */
+@media (max-width: 359px) {
+  .aktionsleiste.nur-mobil .btn { font-size: 15px; padding-inline: 10px; gap: 6px; }
+  .aktionsleiste.nur-mobil .btn .icon, .aktionsleiste.nur-mobil .btn svg { display: none; }
+}
+@media (max-width: 767px) { .aktionsleiste.nur-mobil .btn { overflow: hidden; } }
+/* Deaktivierte Gefahr-Schaltfläche (z. B. „Papierkorb leeren“) im Dunkelmodus lesbar */
+.btn.danger:disabled { opacity: .62; }

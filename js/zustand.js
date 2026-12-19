@@ -6,7 +6,7 @@ import { einstNormalisieren, STANDARD, klon } from './geschaeft.js';
 import { imPapierkorb } from './merge.js';
 
 const LEER = { einst: einstNormalisieren(klon(STANDARD)), eingerichtet: false, logo: null, logoBytes: null, nummern: { RE: {}, ANG: {} },
-  kunden: [], leistungen: [], angebote: [], angeboteEntfernt: [], rechnungen: [], vertraege: [] };
+  kunden: [], leistungen: [], angebote: [], angeboteEntfernt: [], rechnungen: [], rechnungenAktiv: [], rechnungenEntfernt: [], vertraege: [] };
 
 export const daten = store({ geladen: false, c: LEER, meta: {}, konflikte: [], fehler: null });
 export const useDaten = () => useStore(daten);
@@ -37,7 +37,9 @@ function ladenIntern() {
         leistungen: Object.values(st.leistungen || {}).sort((a, b) => String(a.nr || '').localeCompare(String(b.nr || ''))),
         // Angebote im Papierkorb bleiben vollständig gespeichert (Inhalt, Nummer, Status, Verknüpfungen), erscheinen aber nur im Papierkorb
         angebote: Object.values(st.angebote || {}).filter(a => !imPapierkorb(a)), angeboteEntfernt: Object.values(st.angebote || {}).filter(imPapierkorb),
-        rechnungen: Object.values(st.rechnungen || {}), vertraege: Object.values(st.vertraege || {}),
+        // Rechnungen: „rechnungen“ bleibt vollständig (Nummern, Auswertungen, PDF-Archiv); Listen zeigen nur die aktiven
+        rechnungen: Object.values(st.rechnungen || {}), rechnungenAktiv: Object.values(st.rechnungen || {}).filter(r => !imPapierkorb(r)),
+        rechnungenEntfernt: Object.values(st.rechnungen || {}).filter(imPapierkorb), vertraege: Object.values(st.vertraege || {}),
       };
       const meta = { letztesBackup: await DB.meta('letztesBackup'), aenderungen: (await DB.meta('aenderungen')) || 0, uebernahme: await DB.meta('uebernahme') };
       const konflikte = await DB.konflikte();
