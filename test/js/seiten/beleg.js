@@ -32,7 +32,7 @@ export function BelegEditor({ typ, id }) {
     if (gespeichert && !auto.offen() && ohne(gespeichert) !== ohne(bRef.current)) { const n = G.klon(gespeichert); auto.uebernehmen(n); setB(n); }
   }, [gespeichert && gespeichert.geaendert, gespeichert && gespeichert.festschreibenAngefordert]);
   // Leere, nie ausgefüllte Entwürfe beim Verlassen entfernen
-  useEffect(() => () => { setTimeout(async () => { const x = ctx()[re ? 'rechnungen' : 'angebote'].find(y => y.id === id); if (x && !x.nr && leer(x)) A.entwurfLoeschen(typ, id).catch(() => {}); }, 400); }, []);
+  useEffect(() => () => { setTimeout(async () => { const x = ctx()[re ? 'rechnungen' : 'angebote'].find(y => y.id === id); if (x && !x.nr && leer(x)) A.entwurfLoeschen(typ, id, { still: true }).catch(() => {}); }, 400); }, []);
 
   if (!b) return null;
   const setze = t => setB(alt => ({ ...alt, ...(typeof t === 'function' ? t(alt) : t) }));
@@ -74,7 +74,7 @@ export function BelegEditor({ typ, id }) {
     try {
       const r = await A.festschreiben(typ, id);
       if (r.vorgemerkt) toast('Keine Verbindung – zum Festschreiben vorgemerkt. Die Nummer wird beim nächsten Abgleich vergeben.', { icon: 'hourglass', dauer: 7000 });
-      else toast((re ? 'Rechnung ' : 'Angebot ') + r.nr + ' festgeschrieben');
+      else toast((re ? 'Rechnung ' : 'Angebot ') + r.nr + ' festgeschrieben', { ton: 'erfolg' });
     } catch (e) { fehlerToast(e, 'Festschreiben nicht möglich'); }
     finally { setFestLaeuft(false); }
   };
@@ -239,7 +239,7 @@ export function Positionen({ typ, b, k, c, setze, posSetzen, leistungWaehlen, su
       })}
     </div>
     <datalist id="einheiten">${L.EINHEITEN.map(e => html`<option value=${e} />`)}</datalist>
-    <div class="row" style="margin-top:var(--s-3)"><button class="btn sm ghost" onClick=${() => setze(a => ({ positionen: [...a.positionen, G.leerePos()] }))}><${Icon} n="plus" cls="klein" />Weitere Position</button>
+    <div class="row wrap pos-fuss" style="margin-top:var(--s-3)"><button class="btn sm ghost" onClick=${() => setze(a => ({ positionen: [...a.positionen, G.leerePos()] }))}><${Icon} n="plus" cls="klein" />Weitere Position</button>
       <span class="spacer"></span><span class="small muted">Summe</span><span class="num semibold">${re ? euro(summe.gesamt) : G.angBetragText(summe)}</span></div>
   <//>`;
 }

@@ -1,6 +1,6 @@
 // Kunden: Liste und Kundenakte (Stammdaten, Objekte, Ansprechpartner, Kundenpreise, Belege, Verträge)
 import { html, Icon, useState, useEffect, useRef, geheZu, euro, euro0, datum, initialen, klassen, abfrage } from '../kern.js';
-import { Badge, StatusBadge, Leer, Menue, Karte, Hinweis, SeitenKopf, Segment, Kennzahl, Text, Bereich, Auswahl, Zahl, Schalter, Feld, toast, fehlerToast, bestaetigen, dialog, useAutoSpeichern } from '../ui.js';
+import { Badge, StatusBadge, Leer, Menue, Karte, Hinweis, SeitenKopf, Segment, FilterLeiste, Reiter, Kennzahl, Text, Bereich, Auswahl, Zahl, Schalter, Feld, toast, fehlerToast, bestaetigen, dialog, useAutoSpeichern } from '../ui.js';
 import { useDaten, ctx } from '../zustand.js';
 import * as G from '../geschaeft.js';
 import * as A from '../aktionen.js';
@@ -24,23 +24,24 @@ export function KundenListe() {
   const { c } = useDaten();
   const [q, setQ] = useState(''); const [filter, setFilter] = useState('aktiv');
   const n = q.trim().toLowerCase();
-  const zeilen = c.kunden.map(k => ({ k, ...kundenZahlen(c, k) }))
-    .filter(({ k, offen }) => filter === 'alle' || (filter === 'aktiv' && k.aktiv !== false) || (filter === 'inaktiv' && k.aktiv === false) || (filter === 'offen' && offen > 0))
+  const passt = ({ k, offen }, f) => f === 'alle' || (f === 'aktiv' && k.aktiv !== false) || (f === 'inaktiv' && k.aktiv === false) || (f === 'offen' && offen > 0);
+  const alleZ = c.kunden.map(k => ({ k, ...kundenZahlen(c, k) }));
+  const zeilen = alleZ.filter(x => passt(x, filter))
     .filter(({ k }) => !n || [k.name, k.zusatz, k.nr, k.ort, k.strasse, k.art, ...(k.objekte || []).map(G.objektText), ...(k.ansprechpartner || []).map(a => a.name)].join(' ').toLowerCase().includes(n));
   const anzahl = f => c.kunden.filter(k => f(k)).length;
   return html`<div class="seite">
     <${SeitenKopf} titel="Kunden" untertitel=${`${anzahl(k => k.aktiv !== false)} aktive Kunden · ${c.kunden.reduce((s, k) => s + (k.objekte || []).length, 0)} Objekte`}>
       <button class="btn primary" onClick=${() => neu('kunde')}><${Icon} n="user-plus" />Kunde anlegen</button>
     <//>
+    <${FilterLeiste} label="Kunden filtern" wert=${filter} onChange=${setFilter} werte=${[['aktiv', 'Aktiv'], ['offen', 'Offene Posten'], ['inaktiv', 'Inaktiv'], ['alle', 'Alle']].map(([f, t]) => [f, t, alleZ.filter(x => passt(x, f)).length])} />
     <div class="werkzeugleiste">
       <div class="suchfeld grow"><${Icon} n="search" cls="klein" /><input class="eingabe" type="search" placeholder="Name, Nummer, Ort, Objekt oder Ansprechpartner …" value=${q} onInput=${e => setQ(e.target.value)} aria-label="Kunden durchsuchen" /></div>
-      <${Segment} label="Filter" wert=${filter} onChange=${setFilter} werte=${[['aktiv', 'Aktiv'], ['offen', 'Offene Posten'], ['inaktiv', 'Inaktiv'], ['alle', 'Alle']]} />
     </div>
     <div class="karte">${zeilen.length === 0 ? html`<${Leer} icon="users" titel=${c.kunden.length ? 'Keine Kunden gefunden' : 'Noch keine Kunden'} text=${c.kunden.length ? 'Suchbegriff oder Filter anpassen.' : ''} aktion=${!c.kunden.length && html`<button class="btn primary" onClick=${() => neu('kunde')}><${Icon} n="user-plus" />Kunde anlegen</button>`} />` : html`
       <div class="tabelle-wrap nur-desktop"><table class="tabelle">
         <thead><tr><th>Kunde</th><th>Art</th><th>Ort</th><th class="rechts">Objekte</th><th class="rechts">Umsatz ${L.jahr(L.heute())}</th><th class="rechts">Offen</th><th>Status</th></tr></thead>
         <tbody>${zeilen.map(({ k, umsatzJahr, offen, ueber }) => html`<tr class="klickbar" key=${k.id} onClick=${() => geheZu('kunden/' + k.id)}>
-          <td><div class="row gap-3"><span class=${klassen('avatar', k.aktiv === false && 'inaktiv')}>${initialen(k.name)}</span><div class="truncate"><div class="primaer truncate">${k.name || html`<span class="muted">(ohne Namen)</span>`}</div><div class="sekundaer">${k.nr}</div></div></div></td>
+          <td class="spalte-text"><div class="row gap-3"><span class=${klassen('avatar', k.aktiv === false && 'inaktiv')}>${initialen(k.name)}</span><div class="truncate"><div class="primaer truncate">${k.name || html`<span class="muted">(ohne Namen)</span>`}</div><div class="sekundaer">${k.nr}</div></div></div></td>
           <td class="muted">${k.art}</td><td class="muted">${k.ort}</td><td class="rechts num">${(k.objekte || []).length}</td><td class="rechts num">${euro0(umsatzJahr)}</td>
           <td class="rechts num">${offen > 0 ? html`<span style=${ueber ? 'color:var(--fehler)' : ''} class="medium">${euro(offen)}</span>` : html`<span class="subtle">–</span>`}</td>
           <td>${k.aktiv === false ? html`<${Badge} ton="neutral">Inaktiv<//>` : ueber ? html`<${Badge} ton="fehler">Überfällig<//>` : html`<${Badge} ton="ok">Aktiv<//>`}</td></tr>`)}</tbody></table></div>
@@ -103,7 +104,7 @@ function KundeSeiteInhalt({ id }) {
   if (!gespeichert || !k) return html`<div class="seite"><${Leer} icon="users" titel="Kunde nicht gefunden" aktion=${html`<a class="btn" href="#/kunden">Zu den Kunden</a>`} /></div>`;
   const setze = t => setK(a => ({ ...a, ...(typeof t === 'function' ? t(a) : t) }));
   const z = kundenZahlen(c, k);
-  const rechnungen = sortiereBelege(G.belegeVonKunde(c.rechnungen, k));
+  const rechnungen = sortiereBelege(G.belegeVonKunde(c.rechnungenAktiv, k));
   const angebote = sortiereBelege(G.belegeVonKunde(c.angebote, k));
   const vertraege = c.vertraege.filter(v => v.kundeId === k.id);
   const tel = k.tel || ((k.ansprechpartner || []).find(a => a.tel) || {}).tel;
@@ -146,9 +147,7 @@ function KundeSeiteInhalt({ id }) {
       </div>
     </div>
 
-    <div class="tabs" role="tablist" style="margin-bottom:var(--s-4)">
-      ${tabs.map(([t, txt, n]) => html`<button role="tab" aria-selected=${tab === t} onClick=${() => setTab(t)}>${txt}${n != null && n > 0 && html`<span class="zaehler">${n}</span>`}</button>`)}
-    </div>
+    <${Reiter} label="Bereiche der Kundenakte" wert=${tab} onChange=${setTab} werte=${tabs} />
 
     ${tab === 'uebersicht' && html`<div class="stack">
       <div class="kpi-raster drei">

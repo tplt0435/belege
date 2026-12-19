@@ -1,6 +1,6 @@
 // Rechnungen: Liste, Detail (festgeschrieben), importierte Rechnungen, Entwurf → Editor
 import { html, Icon, useState, useEffect, useStore, geheZu, euro, datum } from '../kern.js';
-import { Badge, StatusBadge, Leer, Menue, Karte, Hinweis, SeitenKopf, Segment, app, toast, fehlerToast, dialog, bestaetigen, Feld, Zahl, Text } from '../ui.js';
+import { Badge, StatusBadge, Leer, Menue, Karte, Hinweis, SeitenKopf, Segment, FilterLeiste, app, toast, fehlerToast, dialog, bestaetigen, Feld, Zahl, Text } from '../ui.js';
 import { useDaten, ctx } from '../zustand.js';
 import * as G from '../geschaeft.js';
 import * as A from '../aktionen.js';
@@ -8,6 +8,7 @@ import * as DB from '../speicher.js';
 import { BelegEditor } from './beleg.js';
 import { Papier, BelegListe, sortiereBelege, pdfMachen, PdfFassung } from './teile.js';
 import { neu } from '../neu.js';
+import { PapierkorbBanner, PapierkorbVerweis, rechnungEntfernenFragen, papierkorbAnzahl } from './papierkorb.js';
 
 const L = globalThis.Logik;
 const FILTER = [['alle', 'Alle'], ['entwurf', 'Entwürfe'], ['offen', 'Offen'], ['ueberfaellig', 'Überfällig'], ['bezahlt', 'Bezahlt'], ['storno', 'Storniert']];
@@ -28,8 +29,8 @@ export function RechnungenListe() {
   const [q, setQ] = useState('');
   const [jahr, setJahr] = useState('alle');
   useEffect(() => { if (rechnungFilter) { setFilter(rechnungFilter); app.set({ rechnungFilter: null }); } }, [rechnungFilter]);
-  const mitInfo = c.rechnungen.map(r => ({ r, i: G.reInfo(c, r) }));
-  const jahre = [...new Set(c.rechnungen.map(r => String(r.datum || '').slice(0, 4)).filter(Boolean))].sort().reverse();
+  const mitInfo = c.rechnungenAktiv.map(r => ({ r, i: G.reInfo(c, r) }));
+  const jahre = [...new Set(c.rechnungenAktiv.map(r => String(r.datum || '').slice(0, 4)).filter(Boolean))].sort().reverse();
   const n = q.trim().toLowerCase();
   const gefiltert = mitInfo.filter(({ r, i }) => passt(i, r, filter) && (jahr === 'alle' || String(r.datum).startsWith(jahr))
     && (!n || [r.nr || 'entwurf', i.kunde.name, i.kunde.nr, r.objekt, ...(r.positionen || []).map(p => p.text), L.zahl(i.gesamt, 2)].join(' ').toLowerCase().includes(n)));
@@ -44,16 +45,15 @@ export function RechnungenListe() {
       <//>
       <button class="btn primary" onClick=${() => neu('RE')}><${Icon} n="plus" />Neue Rechnung</button>
     <//>
-    <div class="tabs" role="tablist" style="margin-bottom:var(--s-4)">
-      ${FILTER.map(([f, t]) => html`<button role="tab" aria-selected=${filter === f} onClick=${() => setFilter(f)}>${t}<span class="zaehler">${zahl(f)}</span></button>`)}
-    </div>
+    <${FilterLeiste} label="Rechnungen filtern" wert=${filter} onChange=${setFilter} werte=${FILTER.map(([f, t]) => [f, t, zahl(f)])} />
     <div class="werkzeugleiste">
       <div class="suchfeld grow"><${Icon} n="search" cls="klein" /><input class="eingabe" type="search" placeholder="Nummer, Kunde, Objekt, Leistung oder Betrag …" value=${q} onInput=${e => setQ(e.target.value)} aria-label="Rechnungen durchsuchen" /></div>
       ${jahre.length > 1 && html`<select class="eingabe jahr-wahl" aria-label="Jahr" value=${jahr} onChange=${e => setJahr(e.target.value)}><option value="alle">Alle Jahre</option>${jahre.map(j => html`<option value=${j}>${j}</option>`)}</select>`}
     </div>
     <div class="karte"><${BelegListe} typ="RE" zeilen=${zeilen} c=${c}
-      leer=${html`<${Leer} icon="receipt-euro" titel=${c.rechnungen.length ? 'Keine Rechnungen in dieser Ansicht' : 'Noch keine Rechnungen'} text=${c.rechnungen.length ? 'Filter oder Suche anpassen.' : 'Neue Rechnung schreiben oder bestehende PDF-Rechnungen importieren.'}
-        aktion=${!c.rechnungen.length && html`<button class="btn primary" onClick=${() => neu('RE')}><${Icon} n="plus" />Neue Rechnung</button>`} />`} /></div>
+      leer=${html`<${Leer} icon="receipt-euro" titel=${c.rechnungenAktiv.length ? 'Keine Rechnungen in dieser Ansicht' : 'Noch keine Rechnungen'} text=${c.rechnungenAktiv.length ? 'Filter oder Suche anpassen.' : 'Neue Rechnung schreiben oder bestehende PDF-Rechnungen importieren.'}
+        aktion=${!c.rechnungenAktiv.length && html`<button class="btn primary" onClick=${() => neu('RE')}><${Icon} n="plus" />Neue Rechnung</button>`} />`} /></div>
+    <${PapierkorbVerweis} anzahl=${papierkorbAnzahl(c)} art=${c.rechnungenEntfernt.length ? 'RE' : ''} />
   </div>`;
 }
 
@@ -121,7 +121,11 @@ function RechnungDetail({ r, c }) {
     ...(i.status === 'Bezahlt' ? [{ t: 'Vollständig bezahlt', d: (r.zahlungen || []).slice(-1)[0]?.datum, icon: 'circle-check', ton: 'ok' }] : []),
   ];
 
+  const weg = A.imPapierkorb(r);
+  const kannWeg = !weg && !A.rechnungEntfernbar(c, r);
+  const entfernen = async () => { if (await rechnungEntfernenFragen(r)) geheZu('rechnungen', true); };
   return html`<div class="seite">
+    ${weg && html`<${PapierkorbBanner} typ="RE" b=${r} zurueck="papierkorb" />`}
     <div class="detail-kopf">
       <div class="grow">
         <div class="row wrap"><h1 class="detail-titel num">${r.nr}</h1><${StatusBadge} s=${i.status} />${r.historisch && html`<${Badge} ton="neutral" ohnePunkt>importiert<//>`}</div>
@@ -138,6 +142,7 @@ function RechnungDetail({ r, c }) {
           <button onClick=${() => A.versendetSetzen('RE', r.id, r.versendet ? null : new Date().toISOString()).catch(fehlerToast)}><${Icon} n="send" />${r.versendet ? 'Markierung „versendet“ entfernen' : 'Als versendet markieren'}</button>
           ${!storno && html`<hr /><button onClick=${folge}><${Icon} n="calendar-clock" />Kopie für Folgemonat</button><button onClick=${kopie}><${Icon} n="copy" />Als Vorlage kopieren</button>`}
           ${!storno && !r.storniertDurch && html`<hr /><button class="danger" onClick=${doStorno}><${Icon} n="ban" />Rechnung stornieren</button>`}
+          ${kannWeg && html`<hr /><button class="danger" onClick=${entfernen}><${Icon} n="trash-2" />In den Papierkorb</button>`}
           ${darfZurueck && html`<button class="danger" onClick=${doZurueck}><${Icon} n="rotate-ccw" />Letzte Rechnung zurücknehmen</button>`}
           ${r.historisch && html`<hr /><button onClick=${() => geheZu('rechnungen/import?id=' + r.id)}><${Icon} n="pencil" />Erfasste Angaben korrigieren</button><button class="danger" onClick=${() => importEntfernen(r)}><${Icon} n="trash-2" />Import entfernen</button>`}
         <//>
@@ -168,6 +173,8 @@ function RechnungDetail({ r, c }) {
           ${r.angebotNr && html`<div class="kontakt-link"><${Icon} n="file-pen-line" cls="klein" />Angebot ${r.angebotNr}</div>`}
           ${stornoBeleg && html`<a class="kontakt-link" href=${'#/rechnungen/' + stornoBeleg.id}><${Icon} n="ban" cls="klein" />Stornorechnung ${stornoBeleg.nr}</a>`}</div><//>`}
         <${Notiz} typ="RE" b=${r} />
+        ${kannWeg && html`<div class="papierkorb-aktion"><button class="btn danger" onClick=${entfernen}><${Icon} n="trash-2" />In den Papierkorb</button>
+          <span class="small muted">Rechnung und Storno bleiben vollständig erhalten und lassen sich jederzeit wiederherstellen.</span></div>`}
         ${i.status === 'Überfällig' && html`<${Hinweis} ton="warn"><b>Zahlung überfällig.</b> Die App versendet nichts automatisch – bitte den Kunden selbst erinnern.<//>`}
       </div>
     </div>

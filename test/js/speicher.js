@@ -2,12 +2,12 @@
 // Schreibvorgang gespeichert (alles oder nichts, durability strict). Erst danach gilt sie als gespeichert.
 // Die Datenbank der bisherigen App („belege“) wird hier NIE geöffnet oder verändert – siehe uebernahme.js.
 
-import { papierkorbZusammen } from './merge.js';
+import { papierkorbZusammen, loeschRegister, loeschSchluessel, endgueltigLoeschbar, loeschAktiv, loeschungGilt, heuteLokal } from './merge.js';
 
 export const NAME = 'derletal-test';
 const VERSION = 1;
 export const DATEN = ['kunden', 'leistungen', 'angebote', 'rechnungen', 'vertraege'];   // Geschäftsdaten (werden abgeglichen)
-export const META_SYNC = ['einstellungen', 'logo', 'nummern'];                          // abgeglichene Werte in „meta“
+export const META_SYNC = ['einstellungen', 'logo', 'nummern', 'geloescht'];                          // abgeglichene Werte in „meta“
 const ALLE = [...DATEN, 'meta', 'dateien', 'sicherungen', 'konflikte', 'lokal'];
 
 let dbP = null;
@@ -83,7 +83,8 @@ export async function schreiben(aenderungen, opt = {}) {
       const st = t.objectStore(a.s);
       if (istBeleg(a.s) && !opt.ohneSchutz) {
         const alt = await req(st.get(a.loeschen ? a.id : a.obj.id));
-        if (a.loeschen) { if (alt && alt.nr && !alt.historisch && !opt.nrFrei) throw new Error('Festgeschriebene Belege können nicht gelöscht werden'); }
+        if (a.loeschen && opt.endgueltig) { if (alt && !endgueltigLoeschbar(alt, heuteLokal())) throw new Error('Dieser Beleg unterliegt der Aufbewahrungspflicht und kann noch nicht endgültig gelöscht werden.'); }
+        else if (a.loeschen) { if (alt && alt.nr && !alt.historisch && !opt.nrFrei) throw new Error('Festgeschriebene Belege können nicht gelöscht werden'); }
         else pruefeBeleg(alt, a.obj, opt);
       }
       if (a.loeschen) st.delete(a.id); else st.put(a.obj);
@@ -177,11 +178,18 @@ export const sicherungHinzufuegen = (rec, loeschen) => tx(['sicherungen'], 'read
 // gelöschte Angebote nicht unbemerkt zurück – dafür gibt es den Papierkorb und die Einzelwiederherstellung.
 export async function allesErsetzen(d, opt = {}) {
   await tx([...DATEN, 'meta', 'dateien'], 'readwrite', async t => {
+    // Endgültige Löschungen überstehen jede Wiederherstellung: aktuelles Register ∪ Register des Stands
+    const tot = loeschRegister(await req(t.objectStore('meta').get('geloescht')), ((d.meta || {}).geloescht || {}).wert);
     for (const s of DATEN) {
       const st = t.objectStore(s);
-      const jetzt = s === 'angebote' ? new Map((await req(st.getAll())).map(o => [o.id, o])) : null;
+      const jetzt = s === 'angebote' || s === 'rechnungen' ? new Map((await req(st.getAll())).map(o => [o.id, o])) : null;
       st.clear();
       for (const o of Object.values(d[s] || {})) {
+        const e = tot[loeschSchluessel(s, o.id)];
+        if (loeschAktiv(e)) {
+          if (loeschungGilt(e, null, [o, jetzt && jetzt.get(o.id)])) continue;
+          tot[loeschSchluessel(s, o.id)] = Object.assign({}, e, { aufgehoben: new Date().toISOString() });
+        }
         if (jetzt && jetzt.has(o.id)) { const x = Object.assign({}, o); papierkorbZusammen(x, [jetzt.get(o.id), o], []); st.put(x); }
         else st.put(o);
       }
@@ -191,6 +199,7 @@ export async function allesErsetzen(d, opt = {}) {
     const dm = d.meta || {};
     if (dm.einstellungen) m.put(dm.einstellungen.wert, 'einstellungen');
     m.put(dm.logo ? dm.logo.wert : null, 'logo');
+    if (Object.keys(tot).length) m.put(tot, 'geloescht');
     const reg = (await req(m.get('nummern'))) || { RE: {}, ANG: {} };
     const neu = (dm.nummern && dm.nummern.wert) || {};
     for (const art of ['RE', 'ANG']) reg[art] = Object.assign({}, reg[art] || {}, neu[art] || {});

@@ -1,6 +1,6 @@
 // App-Rahmen: Seitenleiste (PC), Kopfzeile, Tab-Leiste (iPhone), Router, Start.
-import { html, render, Icon, useState, useEffect, useRoute, useStore, passt, geheZu, euro, initialen, tageZwischen } from './kern.js';
-import { app, wendeThemeAn, setzeTheme, DialogRahmen, Toasts, Befehlspalette, Menue, toast, fehlerToast, allesSpeichern } from './ui.js';
+import { html, render, Icon, useState, useEffect, useRef, useRoute, useStore, passt, geheZu, euro, initialen, tageZwischen } from './kern.js';
+import { app, wendeThemeAn, setzeTheme, DialogRahmen, Toasts, Befehlspalette, Menue, toast, fehlerToast, allesSpeichern, haptik } from './ui.js';
 import { daten, starten as datenStarten, laden } from './zustand.js';
 import * as Sync from './sync.js';
 import * as Sicherung from './sicherung.js';
@@ -18,6 +18,7 @@ import { SicherungSeite } from './seiten/sicherung.js';
 import { SyncSeite, KonflikteSeite } from './seiten/sync.js';
 import { ImportSeite } from './seiten/import.js';
 import { Hilfe, Mehr, Willkommen } from './seiten/sonstige.js';
+import { PapierkorbSeite } from './seiten/papierkorb.js';
 import { neu, NEU } from './neu.js';
 import { SquircleFlaeche } from './squircle.js';
 
@@ -27,7 +28,7 @@ export const NAV = [
   { gruppe: 'Übersicht', eintraege: [{ pfad: '', text: 'Übersicht', icon: 'house' }] },
   { gruppe: 'Verkauf', eintraege: [{ pfad: 'rechnungen', text: 'Rechnungen', icon: 'receipt-euro', zaehler: true }, { pfad: 'angebote', text: 'Angebote', icon: 'file-pen-line' }, { pfad: 'vertraege', text: 'Verträge', icon: 'repeat' }] },
   { gruppe: 'Stammdaten', eintraege: [{ pfad: 'kunden', text: 'Kunden', icon: 'users' }, { pfad: 'objekte', text: 'Objekte', icon: 'building-2' }, { pfad: 'leistungen', text: 'Leistungen & Preise', icon: 'list' }] },
-  { gruppe: 'System', eintraege: [{ pfad: 'einstellungen', text: 'Einstellungen', icon: 'settings' }, { pfad: 'sicherung', text: 'Datensicherung', icon: 'database-backup' }, { pfad: 'sync', text: 'Synchronisierung', icon: 'folder-sync' }, { pfad: 'hilfe', text: 'Hilfe', icon: 'circle-help' }] },
+  { gruppe: 'System', eintraege: [{ pfad: 'einstellungen', text: 'Einstellungen', icon: 'settings' }, { pfad: 'sicherung', text: 'Datensicherung', icon: 'database-backup' }, { pfad: 'papierkorb', text: 'Papierkorb', icon: 'trash-2' }, { pfad: 'sync', text: 'Synchronisierung', icon: 'folder-sync' }, { pfad: 'hilfe', text: 'Hilfe', icon: 'circle-help' }] },
 ];
 const ALLE = NAV.flatMap(g => g.eintraege);
 
@@ -51,6 +52,7 @@ const ROUTEN = [
   ['leistungen', () => html`<${Leistungen} />`, () => ({ titel: 'Leistungen & Preise', zurueck: 'mehr' })],
   ['einstellungen', () => html`<${Einstellungen} />`, () => ({ titel: 'Einstellungen', zurueck: 'mehr' })],
   ['sicherung', () => html`<${SicherungSeite} />`, () => ({ titel: 'Datensicherung', zurueck: 'mehr' })],
+  ['papierkorb', () => html`<${PapierkorbSeite} />`, () => ({ titel: 'Papierkorb', zurueck: 'mehr' })],
   ['sync', () => html`<${SyncSeite} />`, () => ({ titel: 'Synchronisierung', zurueck: 'mehr' })],
   ['konflikte', () => html`<${KonflikteSeite} />`, () => ({ titel: 'Abweichungen prüfen', brot: [['sync', 'Synchronisierung']], zurueck: 'sync' })],
   ['hilfe', () => html`<${Hilfe} />`, () => ({ titel: 'Hilfe', zurueck: 'mehr' })],
@@ -111,12 +113,31 @@ function SpeicherAnzeige() {
 }
 
 /* ---------- Seitenleiste ---------- */
+// Wandernde Glaskapsel unter dem gewählten Menüpunkt (misst den aktiven Link; ohne Messung bleibt die statische Hervorhebung)
+function useNavAnzeiger(basis) {
+  const nav = useRef(null), anz = useRef(null);
+  useEffect(() => {
+    const n = nav.current, a = anz.current; if (!n || !a) return;
+    const setze = () => {
+      const l = n.querySelector('.nav-link[aria-current="page"]');
+      if (!l || !l.offsetHeight) { n.classList.remove('mit-anzeiger'); return; }
+      a.style.height = l.offsetHeight + 'px'; a.style.transform = `translateY(${l.offsetTop}px)`;
+      n.classList.add('mit-anzeiger');
+      if (!n.classList.contains('anzeiger-bereit')) requestAnimationFrame(() => requestAnimationFrame(() => n.classList.add('anzeiger-bereit')));
+    };
+    setze();
+    const ro = typeof ResizeObserver === 'function' ? new ResizeObserver(setze) : null; ro && ro.observe(n);
+    return () => ro && ro.disconnect();
+  }, [basis]);
+  return { nav, anz };
+}
 function Seitenleiste({ basis, ueberfaellig }) {
   const { theme } = useStore(app);
   const { c: k } = useStore(daten);
+  const { nav, anz } = useNavAnzeiger(basis);
   return html`<aside class="sidebar" aria-label="Hauptnavigation">
     <a class="marke" href="#/" aria-label="Derletal – Übersicht"><img class="marke-lang logo-hell" src="assets/logo-hell.png" alt="Derletal Gebäudereinigung" /><img class="marke-lang logo-dunkel" src="assets/logo-dunkel.png" alt="Derletal Gebäudereinigung" /><span class="marke-kurz"><img class="logo-hell" src="assets/marke-hell.png" alt="" /><img class="logo-dunkel" src="assets/marke-dunkel.png" alt="" /></span></a>
-    <nav>${NAV.map(g => html`<div class="nav-gruppe caps" key=${g.gruppe}>${g.gruppe === 'Übersicht' ? '' : g.gruppe}</div>
+    <nav ref=${nav}><span class="nav-anzeiger" ref=${anz} aria-hidden="true"></span>${NAV.map(g => html`<div class="nav-gruppe caps" key=${g.gruppe}>${g.gruppe === 'Übersicht' ? '' : g.gruppe}</div>
       ${g.eintraege.map(e => html`<a class="nav-link" href=${'#/' + e.pfad} key=${e.pfad} title=${e.text}
         aria-current=${basis === e.pfad ? 'page' : undefined}><${Icon} n=${e.icon} /><span class="text">${e.text}</span>
         ${e.zaehler && ueberfaellig > 0 && html`<span class="zaehler" title=${ueberfaellig + ' überfällig'}>${ueberfaellig}</span>`}</a>`)}`)}
@@ -133,9 +154,9 @@ function Seitenleiste({ basis, ueberfaellig }) {
   </aside>`;
 }
 
-function Kopfzeile({ meta }) {
+function Kopfzeile({ meta, gescrollt }) {
   const dunkel = document.documentElement.dataset.theme === 'dark';
-  return html`<header class="topbar">
+  return html`<header class=${'topbar' + (gescrollt ? ' gescrollt' : '')}>
     <div class="brotkrumen">${meta.brot.map(([p, t]) => html`<a href=${'#/' + p}>${t}</a><${Icon} n="chevron-right" cls="klein subtle" />`)}<span class="aktuell truncate">${meta.titel}</span></div>
     <span class="spacer"></span>
     <${SpeicherAnzeige} />
@@ -149,8 +170,8 @@ function Kopfzeile({ meta }) {
   </header>`;
 }
 
-function MobilKopf({ meta, gescrollt }) {
-  return html`<header class=${'mobilkopf' + (gescrollt ? ' gescrollt' : '')}>
+function MobilKopf({ meta, gescrollt, grosserTitel, titelSichtbar }) {
+  return html`<header class=${'mobilkopf' + (gescrollt ? ' gescrollt' : '') + (grosserTitel ? ' grosser-titel' : '') + (titelSichtbar ? ' titel-sichtbar' : '')}>
     ${meta.zurueck != null ? html`<a class="btn ghost icon-only zurueck" href=${'#/' + meta.zurueck} aria-label="Zurück"><${Icon} n="chevron-left" cls="gross" /></a>` : html`<span class="mobil-marke"><img class="logo-hell" src="assets/marke-hell.png" alt="" /><img class="logo-dunkel" src="assets/marke-dunkel.png" alt="" /></span>`}
     <div class="titel truncate">${meta.titel}</div>
     <${SpeicherAnzeige} />
@@ -166,7 +187,7 @@ export const tabIndex = basis => { const i = TABS.findIndex(t => t[0] === basis)
 function TabLeiste({ basis, ueberfaellig }) {
   const aktiv = tabIndex(basis);
   // dezentes haptisches Signal nur, wo der Browser es wirklich anbietet (iOS/Safari: nicht vorhanden → nichts)
-  const tippen = i => { if (i !== aktiv && typeof navigator.vibrate === 'function') { try { navigator.vibrate(8); } catch (e) { /* nicht verfügbar */ } } };
+  const tippen = i => { if (i !== aktiv) haptik('auswahl'); };
   return html`<nav class="tabbar" aria-label="Hauptnavigation">
     <div class="tabbar-leiste" style=${'--aktiv:' + aktiv}>
       <span class="tabbar-glas" aria-hidden="true"><${SquircleFlaeche} radius=${18} cls="tabbar-glas-form" clip=${true} /></span>
@@ -192,10 +213,19 @@ function startbildAus() {
 function App() {
   const { pfad, hash } = useRoute();
   const d = useStore(daten);
-  const [gescrollt, setGescrollt] = useState(false);
-  const { seite, meta, basis } = finde(pfad);
+  const [scroll, setScroll] = useState(0);
+  const { seite, meta, basis, muster } = finde(pfad);
+  // Hierarchietiefe → Richtung des Seitenwechsels (mobil: vor = von rechts, zurück = von links)
+  const tiefe = meta.zurueck == null ? 0 : meta.zurueck === 'mehr' ? 1 : 1 + (meta.brot || []).length;
+  const verlauf = useRef({ pfad, tiefe, richtung: '' });
+  if (verlauf.current.pfad !== pfad) { const v = verlauf.current; verlauf.current = { pfad, tiefe, richtung: tiefe > v.tiefe ? 'vor' : tiefe < v.tiefe ? 'zurueck' : '' }; }
+  // Große Titel (mobil) auf Bereichsseiten; Detailseiten behalten den kompakten Titel in der Kopfleiste
+  const grosserTitel = meta.zurueck == null || meta.zurueck === 'mehr' || !/:id$/.test(muster || '');   // jede Nicht-Detailseite: großer Titel im Inhalt statt gekürztem Kopfzeilentitel
+  // Detailseiten (Beleg, Kunde, Objekt, Vertrag) tragen ihren Titel groß im Inhalt – die Kopfleiste zeigt ihn erst beim Scrollen
+  const titelImInhalt = grosserTitel || /:id$/.test(muster || '');
+  const gescrollt = scroll > 4, titelSichtbar = !titelImInhalt || scroll > (basis === '' || basis === 'willkommen' ? 70 : 34);
   const ueberfaellig = d.geladen ? G.kennzahlen(d.c).ueber.length : 0;
-  useEffect(() => { const el = document.getElementById('inhalt'); if (el) el.scrollTop = 0; setGescrollt(false); }, [pfad]);
+  useEffect(() => { const el = document.getElementById('inhalt'); if (el) el.scrollTop = 0; setScroll(0); }, [pfad]);
   useEffect(() => { document.title = `${meta.titel} · Derletal`; }, [meta.titel]);
   useEffect(() => { if (d.geladen) startbildAus(); }, [d.geladen]);
   const paletteEintraege = () => {
@@ -205,7 +235,7 @@ function App() {
       ...NEU.map(([a, t, ic]) => ({ gruppe: 'Neu', icon: ic, text: 'Neu: ' + t, f: () => neu(a) })),
       ...k.kunden.map(x => ({ gruppe: 'Kunden', icon: 'users', text: x.name || '(ohne Namen)', zusatz: x.nr, such: x.ort, f: () => geheZu('kunden/' + x.id) })),
       ...G.alleObjekte(k).map(o => ({ gruppe: 'Objekte', icon: 'building-2', text: o.text, zusatz: o.kunde.name, f: () => geheZu('objekte/' + o.id) })),
-      ...k.rechnungen.slice().sort((a, b) => String(b.datum).localeCompare(String(a.datum))).slice(0, 200).map(r => { const i = G.reInfo(k, r); return { gruppe: 'Rechnungen', icon: 'receipt-euro', text: `${r.nr || 'Entwurf'} · ${i.kunde.name || ''}`, zusatz: euro(i.gesamt), f: () => geheZu('rechnungen/' + r.id) }; }),
+      ...k.rechnungenAktiv.slice().sort((a, b) => String(b.datum).localeCompare(String(a.datum))).slice(0, 200).map(r => { const i = G.reInfo(k, r); return { gruppe: 'Rechnungen', icon: 'receipt-euro', text: `${r.nr || 'Entwurf'} · ${i.kunde.name || ''}`, zusatz: euro(i.gesamt), f: () => geheZu('rechnungen/' + r.id) }; }),
       ...k.angebote.slice().sort((a, b) => String(b.datum).localeCompare(String(a.datum))).slice(0, 100).map(a => { const i = G.angInfo(k, a); return { gruppe: 'Angebote', icon: 'file-pen-line', text: `${a.nr || 'Entwurf'} · ${i.kunde.name || ''}`, zusatz: i.hauptText, f: () => geheZu('angebote/' + a.id) }; }),
       ...k.vertraege.map(v => ({ gruppe: 'Verträge', icon: 'repeat', text: `${v.nr} · ${(G.kundeVon(k, v.kundeId) || {}).name || ''}`, zusatz: v.bezeichnung, f: () => geheZu('vertraege/' + v.id) })),
       { gruppe: 'Aktionen', icon: 'refresh-cw', text: 'Jetzt abgleichen', f: () => Sync.abgleichen().then(() => toast('Abgeglichen')).catch(e => fehlerToast(e)) },
@@ -217,9 +247,10 @@ function App() {
   return html`<div class="shell">
     <${Seitenleiste} basis=${basis} ueberfaellig=${ueberfaellig} />
     <div class="haupt">
-      <${Kopfzeile} meta=${meta} />
-      <${MobilKopf} meta=${meta} gescrollt=${gescrollt} />
-      <main id="inhalt" onScroll=${e => setGescrollt(e.currentTarget.scrollTop > 4)}>${seite}</main>
+      <${Kopfzeile} meta=${meta} gescrollt=${gescrollt} />
+      <${MobilKopf} meta=${meta} gescrollt=${gescrollt} grosserTitel=${titelImInhalt} titelSichtbar=${titelSichtbar} />
+      <main id="inhalt" data-richtung=${verlauf.current.richtung || undefined} onScroll=${e => { const t = e.currentTarget.scrollTop; const neu = t > 70 ? 71 : t > 34 ? 35 : t > 4 ? 5 : 0; if (neu !== scroll) setScroll(neu); }}>
+        ${grosserTitel && basis !== '' && basis !== 'willkommen' && html`<h1 class="grosser-seitentitel nur-mobil" key=${'t' + pfad}>${meta.titel}</h1>`}${seite}</main>
       <${TabLeiste} basis=${basis} ueberfaellig=${ueberfaellig} />
     </div>
     <${DialogRahmen} /><${Befehlspalette} eintraege=${paletteEintraege} /><${Toasts} />
