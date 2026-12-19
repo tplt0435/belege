@@ -28,7 +28,7 @@
 
 /* ---- Sync- und Speicheranzeige ---- */
 .sync { text-decoration: none; transition: background var(--dur-fast); }
-.sync:hover { background: var(--surface-hover); color: var(--text); }
+@media (hover: hover) { .sync:hover { background: var(--surface-hover); color: var(--text); } }
 .sync-icon { display: inline-grid; place-items: center; width: 22px; height: 22px; border-radius: 50%; flex: none; }
 .sync-icon.dreht svg { animation: drehen 1s linear infinite; }
 .sync.ton-ok .sync-icon { color: var(--ok); background: var(--ok-bg); }

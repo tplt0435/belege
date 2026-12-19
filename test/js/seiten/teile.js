@@ -113,6 +113,10 @@ export async function entwurfLoeschenFragen(typ, b, vorher) {
    Senkrechtes Scrollen bleibt beim Browser (touch-action: pan-y). Erst eine eindeutig waagerechte Bewegung
    verschiebt die Zeile; Löschen geschieht nie durch die Geste selbst, sondern nur über Papierkorb + Rückfrage. */
 let offeneZeile = null;   // höchstens eine Zeile ist geöffnet
+// Schwung wie bei iOS: aus der Loslass-Geschwindigkeit den Ruhepunkt vorhersagen (Apple, „Designing Fluid Interfaces“)
+const projektion = (v, d = 0.99) => (v / 1000) * d / (1 - d);   // 0,99: straffer, für kurze Wege (Apple: 0,998 nur fürs Scrollen)
+// Gummiband: je weiter über die Kante, desto stärker gebremst – kein harter Stopp
+const gummiband = (ueber, dim, c = 0.55) => (ueber * dim * c) / (dim + c * Math.abs(ueber));
 const SCHWELLE = 10;      // ab dieser Bewegung (px) wird die Richtung entschieden – wie die übliche Tipp-Toleranz
 function WischZeile({ href, children, loeschen, label, aktion = 'Entwurf löschen: ' }) {
   const [x, setX] = useState(0); const [zieht, setZieht] = useState(false);
@@ -131,7 +135,7 @@ function WischZeile({ href, children, loeschen, label, aktion = 'Entwurf lösche
   }, [x, zieht]);
   const down = e => {
     if (e.button > 0) return;
-    z.current = { x0: e.clientX, y0: e.clientY, start: x, richtung: null, id: e.pointerId, bewegt: false };
+    z.current = { x0: e.clientX, y0: e.clientY, start: x, richtung: null, id: e.pointerId, bewegt: false, verlauf: [] };
   };
   const move = e => {
     const s = z.current; if (s.id !== e.pointerId || s.richtung === 'v') return;
@@ -144,13 +148,19 @@ function WischZeile({ href, children, loeschen, label, aktion = 'Entwurf lösche
     }
     const b = breite();
     let nx = s.start + dx;
-    if (nx > 0) nx = 0;
-    if (nx < -b) nx = -b - (-b - nx) / 4;   // über den Papierkorb hinaus nur gebremst
+    if (nx > 0) nx = gummiband(nx, b || 80);                  // nach rechts: nur leichtes Nachgeben
+    if (nx < -b) nx = -b + gummiband(nx + b, b || 80);        // über den Papierkorb hinaus gebremst
     s.nx = nx; setX(nx);
+    s.verlauf.push([e.timeStamp, e.clientX]); if (s.verlauf.length > 5) s.verlauf.shift();
   };
   const up = e => {
     const s = z.current; if (s.id !== e.pointerId) return;
-    if (s.richtung === 'h') { setZieht(false); const b = breite(); ((s.nx ?? s.start) < -b / 2) ? oeffnen() : schliessen(); }
+    if (s.richtung === 'h') {
+      setZieht(false); const b = breite(); const v = s.verlauf || [];
+      const tempo = v.length > 1 ? (v[v.length - 1][1] - v[0][1]) / Math.max(1, v[v.length - 1][0] - v[0][0]) * 1000 : 0;   // px/s
+      const ziel = (s.nx ?? s.start) + projektion(tempo);      // wohin die Bewegung „geworfen“ wird
+      ziel < -b / 2 ? oeffnen() : schliessen();
+    }
     z.current = { bewegt: s.bewegt };
   };
   const abbruch = () => { if (z.current.richtung === 'h') { setZieht(false); z.current.start < 0 ? oeffnen() : schliessen(); } z.current = {}; };

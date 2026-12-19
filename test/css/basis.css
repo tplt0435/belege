@@ -22,7 +22,7 @@ h1 { font-size: var(--fs-h1); line-height: var(--lh-h1); font-weight: var(--fw-s
 h2 { font-size: var(--fs-h2); line-height: var(--lh-h2); font-weight: var(--fw-semibold); letter-spacing: var(--tracking-tight); }
 h3 { font-size: var(--fs-h3); line-height: var(--lh-h3); font-weight: var(--fw-semibold); }
 a { color: var(--primary); text-decoration: none; }
-a:hover { text-decoration: underline; text-underline-offset: 2px; }
+@media (hover: hover) { a:hover { text-decoration: underline; text-underline-offset: 2px; } }
 button, input, select, textarea { font: inherit; color: inherit; }
 button { cursor: pointer; }
 :focus-visible { outline: none; box-shadow: var(--focus-ring); border-radius: var(--r-sm); }

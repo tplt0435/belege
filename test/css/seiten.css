@@ -94,7 +94,7 @@
 .objekt-karten { display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: var(--s-3); }
 .objekt-karte { padding: var(--s-4); display: flex; flex-direction: column; gap: var(--s-4); background: var(--surface-2); }
 .objekt-neu { border: 1.5px dashed var(--border-strong); border-radius: var(--r-lg); background: none; color: var(--text-muted); display: flex; align-items: center; justify-content: center; gap: var(--s-2); min-height: 120px; font-weight: var(--fw-medium); }
-.objekt-neu:hover { border-color: var(--primary); color: var(--primary); }
+@media (hover: hover) { .objekt-neu:hover { border-color: var(--primary); color: var(--primary); } }
 .kontakt-link { display: flex; align-items: center; gap: var(--s-2); color: var(--text); font-size: var(--fs-small); padding: 4px 0; min-width: 0; }
 .kontakt-link svg { color: var(--text-subtle); }
 .avatar.inaktiv { background: var(--surface-hover); color: var(--text-subtle); }

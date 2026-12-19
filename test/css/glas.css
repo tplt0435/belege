@@ -86,21 +86,55 @@
 .segment button[aria-pressed="true"] { background: var(--glas-wahl); box-shadow: var(--glas-wahl-schatten); }
 .nav-link[aria-current="page"] { background: var(--glas-licht), var(--glas-wahl); box-shadow: var(--glas-wahl-schatten); }
 [data-theme="dark"] .nav-link[aria-current="page"] { background: var(--glas-licht), var(--glas-wahl); box-shadow: var(--glas-wahl-schatten); }
-.theme-karte[aria-pressed="true"] { background: var(--glas-licht), var(--surface); }
 
-/* ---- Abgestimmte Übergänge: Glas tritt mit Unschärfe auf, nicht nur mit Deckkraft --------------- */
-@keyframes glasAuf { from { opacity: 0; transform: translateY(10px) scale(.96); filter: blur(4px); } }
-@keyframes glasMenue { from { opacity: 0; transform: scale(.92); filter: blur(3px); } }
-.dialog { animation: glasAuf var(--dur-slow) var(--ease-feder); }
-.menue { animation: glasMenue var(--dur) var(--ease-feder); }
-.segment button { transition: background var(--dur-fast), color var(--dur-fast), box-shadow var(--dur-fast); }
-@media (prefers-reduced-motion: reduce) {
-  .dialog, .menue { animation: einblenden var(--dur-fast) linear; }
-}
+/* ---- Bewegung (v2.4, nach Apple „Designing Fluid Interfaces“ und Emil Kowalski) --------------------
+   • Erscheinen und Verschwinden auf demselben Weg (räumliche Konsistenz): das Blatt fährt von unten ein und
+     wieder nach unten hinaus, Menüs wachsen aus ihrem Knopf und schrumpfen dorthin zurück.
+   • Kein Nachfedern bei Flächen ohne Schwung; kräftiges ease-out, Ausblenden kürzer als Einblenden.
+   • Glas „materialisiert“: kleine Menüs kommen mit leichter Unschärfe, große Flächen nur mit Deckkraft und
+     Maßstab (Unschärfe auf großen Glasflächen kostet in Safari Bildrate). */
+@keyframes glasAuf { from { opacity: 0; transform: translateY(8px) scale(.97); } }
+@keyframes glasZu { to { opacity: 0; transform: translateY(4px) scale(.98); } }
+@keyframes glasMenue { from { opacity: 0; transform: scale(.94); filter: blur(2px); } }
+@keyframes glasMenueZu { to { opacity: 0; transform: scale(.96); } }
+@keyframes blattAuf { from { transform: translateY(100%); } }
+@keyframes blattZu { to { transform: translateY(100%); } }
+@keyframes ausblenden { to { opacity: 0; } }
+@keyframes meldungAuf { from { opacity: 0; transform: translateY(10px) scale(.97); } }
+@keyframes meldungZu { to { opacity: 0; transform: translateY(6px) scale(.97); } }
+.dialog { animation: glasAuf var(--dur-slow) var(--ease-out); }
+.overlay { animation: einblenden var(--dur) var(--ease-out); }
+.overlay.zu { animation: ausblenden var(--dur-aus) var(--ease-out) forwards; pointer-events: none; }
+.overlay.zu .dialog { animation: glasZu var(--dur-aus) var(--ease-out) forwards; }
+.menue { animation: glasMenue var(--dur) var(--ease-out); }
+.menue.zu { animation: glasMenueZu 120ms var(--ease-out) forwards; pointer-events: none; }
+.toast { animation: meldungAuf 320ms var(--ease-out); }
+.toast.zu { animation: meldungZu var(--dur-aus) var(--ease-out) forwards; pointer-events: none; }
+.segment button { transition: color var(--dur-fast) var(--ease); }
 @media (max-width: 767px) {
-  /* Bottom-Sheet auf dem iPhone fährt weiterhin von unten ein */
-  .dialog { animation: hochschieben var(--dur-slow) var(--ease); }
+  /* Bottom-Sheet: iOS-Kurve, fährt nach unten wieder hinaus */
+  .dialog { animation: blattAuf var(--dur-blatt) var(--ease-blatt); }
+  .overlay.zu .dialog { animation: blattZu 260ms var(--ease-out) forwards; }
 }
+/* Seitenwechsel: passiert dutzende Male am Tag – nur ein kurzes Einblenden, keine Bewegung */
+.seite { animation: einblenden 140ms var(--ease-out); }
+@media (prefers-reduced-motion: reduce) {
+  /* Ruhig statt ohne Rückmeldung: kurze Überblendungen bleiben, Bewegung entfällt */
+  .dialog, .menue, .toast { animation: einblenden 120ms linear; }
+  .overlay.zu, .overlay.zu .dialog, .menue.zu, .toast.zu { animation: ausblenden 100ms linear forwards; }
+  .laden-voll img { animation: none; }
+  .segment-anzeiger { transition: none !important; }
+}
+/* Hell ↔ Dunkel: weicher Übergang statt hartem Helligkeitssprung (nur während des Umschaltens) */
+:root.thema-wechsel, :root.thema-wechsel * { transition: background-color 220ms var(--ease), color 220ms var(--ease), border-color 220ms var(--ease), fill 220ms var(--ease) !important; }
+
+/* ---- Segment: wandernde Glas-Kapsel statt springender Markierung --------------------------------- */
+.segment { position: relative; isolation: isolate; }
+.segment-anzeiger { position: absolute; z-index: -1; top: 3px; bottom: 3px; left: 0; border-radius: 6px; pointer-events: none;
+  background: var(--glas-wahl); box-shadow: var(--glas-wahl-schatten);
+  transition: transform 300ms var(--ease-feder), width 300ms var(--ease-feder); }
+.segment.mit-anzeiger button[aria-pressed="true"] { background: transparent; box-shadow: none; }
+.segment:not(.bereit) .segment-anzeiger { transition: none; }
 
 /* ---- Auswahl „Glas / Deckend“ in den Einstellungen ---------------------------------------------- */
 .material-wahl { display: grid; grid-template-columns: 1fr 1fr; gap: var(--s-3); }

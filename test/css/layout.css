@@ -42,22 +42,22 @@ html.standalone { height: 100vh; }
   transition: background var(--dur-fast), color var(--dur-fast), transform var(--dur-zurueck) var(--ease-zurueck);
 }
 .nav-link svg { color: var(--text-subtle); transition: color var(--dur-fast); }
-.nav-link:hover { background: var(--surface-hover); color: var(--text); }
-.nav-link:hover svg { color: var(--text-muted); }
+@media (hover: hover) { .nav-link:hover { background: var(--surface-hover); color: var(--text); }
+.nav-link:hover svg { color: var(--text-muted); } }
 /* Desktop: aktive Seite als ruhige, leicht erhabene Glas-Kapsel (Lichtkante oben, weiche Tiefe) statt harter Rahmen */
 .nav-link[aria-current="page"] { background: var(--glas-bg-stark); color: var(--text); box-shadow: 0 1px 2px rgba(16, 24, 40, .06), 0 4px 12px -6px rgba(16, 24, 40, .14), inset 0 1px 0 var(--glas-rand), inset 0 0 0 1px var(--glas-kante); }
 [data-theme="dark"] .nav-link[aria-current="page"] { background: color-mix(in srgb, var(--surface-hover) 85%, transparent); box-shadow: 0 4px 12px -6px rgba(0, 0, 0, .5), inset 0 1px 0 var(--glas-rand), inset 0 0 0 1px var(--glas-kante); }
 .nav-link:active { transform: scale(.97); transition-duration: var(--dur-druck); }
 .nav-link[aria-current="page"] svg { color: var(--primary); }
 .nav-link .zaehler { margin-left: auto; font-size: 11px; font-weight: var(--fw-semibold); min-width: 20px; height: 18px; padding: 0 6px; border-radius: var(--r-full); display: grid; place-items: center; background: var(--fehler-bg); color: var(--fehler); }
-.nav-link .geplant-tag { margin-left: auto; font-size: 10.5px; color: var(--text-subtle); font-weight: var(--fw-medium); }
+.nav-link .geplant-tag { margin-left: auto; font-size: 11px; color: var(--text-muted); font-weight: var(--fw-medium); }
 .nav-link.spaeter { opacity: .78; }
 
 .sidebar-fuss { border-top: 1px solid var(--border); margin-top: var(--s-3); padding-top: var(--s-3); display: flex; flex-direction: column; gap: var(--s-2); }
 .sync { display: flex; align-items: center; gap: var(--s-2); padding: 6px var(--s-2); border-radius: var(--r-md); font-size: var(--fs-small); color: var(--text-muted); }
 .sync .punkt { width: 8px; height: 8px; border-radius: 50%; background: var(--ok); box-shadow: 0 0 0 3px var(--ok-bg); flex: none; }
 .benutzer { display: flex; align-items: center; gap: var(--s-2); padding: 6px var(--s-2); border-radius: var(--r-md); border: 0; background: none; width: 100%; text-align: left; }
-.benutzer:hover { background: var(--surface-hover); }
+@media (hover: hover) { .benutzer:hover { background: var(--surface-hover); } }
 
 /* ---- Hauptbereich -------------------------------------------------- */
 .haupt { display: flex; flex-direction: column; min-width: 0; min-height: 0; }
@@ -73,7 +73,7 @@ html.standalone { height: 100vh; }
 .brotkrumen a { color: var(--text-muted); }
 .brotkrumen .aktuell { color: var(--text); font-weight: var(--fw-medium); }
 .suche-knopf { white-space: nowrap; overflow: hidden; display: flex; align-items: center; gap: var(--s-2); width: 300px; height: 34px; padding: 0 6px 0 10px; border: 1px solid var(--border); border-radius: var(--r-md); background: var(--surface); color: var(--text-subtle); font-size: var(--fs-small); box-shadow: var(--shadow-xs); }
-.suche-knopf:hover { border-color: var(--border-strong); }
+@media (hover: hover) { .suche-knopf:hover { border-color: var(--border-strong); } }
 .suche-knopf .kbd { margin-left: auto; }
 .prototyp-hinweis { display: inline-flex; align-items: center; gap: 6px; height: 24px; padding: 0 10px; border-radius: var(--r-full); background: var(--warn-bg); color: var(--warn); border: 1px solid var(--warn-border); font-size: 12px; font-weight: var(--fw-medium); white-space: nowrap; }
 
@@ -160,7 +160,7 @@ html.standalone { height: 100vh; }
   .tabbar-anzeiger-flaeche { fill: var(--tab-aktiv-bg); }
   .tabbar a {
     display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; min-width: 0;
-    color: var(--text-subtle); font-size: 10.5px; line-height: 13px; font-weight: var(--fw-medium); text-decoration: none !important;
+    color: var(--tab-inaktiv); font-size: 11px; line-height: 13px; font-weight: var(--fw-medium); text-decoration: none !important;
     -webkit-tap-highlight-color: transparent; touch-action: manipulation;
     transition: color var(--dur-nav-farbe) var(--ease), transform var(--dur-zurueck) var(--ease-zurueck);
   }

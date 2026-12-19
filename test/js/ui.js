@@ -15,7 +15,17 @@ export function wendeThemeAn(t) {
   document.documentElement.dataset.theme = dunkel ? 'dark' : 'light';
   document.querySelector('meta[name="theme-color"]')?.setAttribute('content', dunkel ? '#0D1015' : '#F6F7F9');
 }
-export function setzeTheme(t) { try { localStorage.setItem(THEME_KEY, t); } catch (e) { /* privat */ } app.set({ theme: t }); wendeThemeAn(t); }
+// Ausblenden: kurze Dauer je nach Fläche (Blatt auf dem Handy fährt etwas länger hinaus), bei „Bewegung reduzieren“ nur kurz
+const ruhig = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
+const ausDauer = blatt => (ruhig() ? 110 : blatt && matchMedia('(max-width: 767px)').matches ? 270 : 170);
+// Hell ↔ Dunkel weich überblenden (nur beim bewussten Umschalten, nicht beim Start)
+function weichUmschalten(f) {
+  const r = document.documentElement;
+  if (ruhig()) { f(); return; }
+  r.classList.add('thema-wechsel'); f();
+  clearTimeout(weichUmschalten.t); weichUmschalten.t = setTimeout(() => r.classList.remove('thema-wechsel'), 260);
+}
+export function setzeTheme(t) { try { localStorage.setItem(THEME_KEY, t); } catch (e) { /* privat */ } app.set({ theme: t }); weichUmschalten(() => wendeThemeAn(t)); }
 export function wendeMaterialAn(m) { if (m === 'deckend') document.documentElement.dataset.material = 'deckend'; else delete document.documentElement.dataset.material; }
 export function setzeMaterial(m) { m = m === 'deckend' ? 'deckend' : 'glas'; try { localStorage.setItem(MATERIAL_KEY, m); } catch (e) { /* privat */ } app.set({ material: m }); wendeMaterialAn(m); }
 matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => wendeThemeAn(app.get().theme));
@@ -24,7 +34,12 @@ let toastId = 0;
 export function toast(text, opt = {}) {
   const id = ++toastId;
   app.set(z => ({ toasts: [...z.toasts.slice(-2), { id, text, ...opt }] }));
-  setTimeout(() => app.set(z => ({ toasts: z.toasts.filter(t => t.id !== id) })), opt.dauer || (opt.ton === 'fehler' ? 7000 : 4200));
+  setTimeout(() => toastWeg(id), opt.dauer || (opt.ton === 'fehler' ? 7000 : 4200));
+}
+// Meldung verschwindet auf ihrem Weg nach unten (gleicher Pfad wie beim Erscheinen)
+function toastWeg(id) {
+  app.set(z => ({ toasts: z.toasts.map(t => (t.id === id ? { ...t, zu: true } : t)) }));
+  setTimeout(() => app.set(z => ({ toasts: z.toasts.filter(t => t.id !== id) })), ausDauer(false));
 }
 export const fehlerToast = (e, vorne) => toast((vorne ? vorne + ': ' : '') + (e && e.message ? e.message : String(e)), { ton: 'fehler', icon: 'circle-alert' });
 
@@ -34,11 +49,18 @@ let dialogAufloesen = null;
 export function dialog(d) {
   if (dialogAufloesen) dialogAufloesen(null);
   return new Promise(res => {
-    dialogAufloesen = v => { dialogAufloesen = null; app.set({ dialog: null }); res(v); };
-    app.set({ dialog: { ...d, schluessel: Math.random() } });
+    const schluessel = Math.random();
+    dialogAufloesen = v => { dialogAufloesen = null; dialogZu(schluessel); res(v); };
+    app.set({ dialog: { ...d, schluessel } });
   });
 }
-export const schliesseDialog = v => { if (dialogAufloesen) dialogAufloesen(v === undefined ? null : v); else app.set({ dialog: null }); };
+// Schließen: Ergebnis sofort zurückgeben, die Fläche fährt den Weg zurück, auf dem sie kam (Blatt nach unten), dann entfernen
+function dialogZu(schluessel) {
+  const d = app.get().dialog; if (!d || d.schluessel !== schluessel) return;
+  app.set({ dialog: { ...d, zu: true } });
+  setTimeout(() => { const j = app.get().dialog; if (j && j.schluessel === schluessel) app.set({ dialog: null }); }, ausDauer(true));
+}
+export const schliesseDialog = v => { if (dialogAufloesen) dialogAufloesen(v === undefined ? null : v); else { const d = app.get().dialog; if (d) dialogZu(d.schluessel); } };
 export function bestaetigen(titel, text, opt = {}) {
   return dialog({
     titel, untertitel: opt.untertitel,
@@ -58,7 +80,7 @@ export function DialogRahmen() {
   useEffect(() => {
     if (!d) return;
     setWerte(d.start || {});
-    const k = e => e.key === 'Escape' && schliesseDialog(null);
+    const k = e => e.key === 'Escape' && !app.get().dialog?.zu && schliesseDialog(null);
     document.addEventListener('keydown', k);
     setTimeout(() => ref.current?.querySelector('input:not([type=checkbox]), select, textarea')?.focus(), 40);
     return () => document.removeEventListener('keydown', k);
@@ -66,7 +88,7 @@ export function DialogRahmen() {
   if (!d) return null;
   const setze = t => setWerte(w => ({ ...w, ...t }));
   const knoepfe = d.knoepfe || [{ text: 'Schließen', wert: null }];
-  return html`<div class="overlay" onPointerDown=${e => e.target === e.currentTarget && !d.modal && schliesseDialog(null)}>
+  return html`<div class=${'overlay' + (d.zu ? ' zu' : '')} aria-hidden=${d.zu ? 'true' : undefined} onPointerDown=${e => e.target === e.currentTarget && !d.modal && !d.zu && schliesseDialog(null)}>
     <div class=${'dialog' + (d.breit ? ' breit' : '')} role="dialog" aria-modal="true" aria-labelledby="dlg-titel" ref=${ref}>
       <div class="griff"></div>
       <div class="dialog-kopf"><div class="grow"><h2 id="dlg-titel">${d.titel}</h2>${d.untertitel && html`<p class="small muted" style="margin-top:4px">${d.untertitel}</p>`}</div>
@@ -95,8 +117,25 @@ export function Leer({ icon = 'info', titel, text, aktion }) {
   return html`<div class="leer"><span class="icon-kreis"><${Icon} n=${icon} cls="gross" /></span>
     <div class="semibold" style="color:var(--text)">${titel}</div>${text && html`<div class="small">${text}</div>`}${aktion}</div>`;
 }
+// Segment: eine Glas-Kapsel wandert zur gewählten Option (wie der iOS-Segmentschalter). Ohne Messung (z. B. beim
+// ersten Zeichnen) bleibt die Markierung am Knopf selbst – die Kapsel ist reine Verfeinerung.
 export function Segment({ werte, wert, onChange, label }) {
-  return html`<div class="segment" role="group" aria-label=${label}>
+  const ref = useRef(); const kapsel = useRef();
+  useEffect(() => {
+    const el = ref.current, k = kapsel.current; if (!el || !k) return;
+    const setzen = () => {
+      const b = el.querySelector('button[aria-pressed="true"]');
+      if (!b || !b.offsetWidth) { el.classList.remove('mit-anzeiger'); return; }
+      k.style.width = b.offsetWidth + 'px'; k.style.transform = `translateX(${b.offsetLeft}px)`;
+      el.classList.add('mit-anzeiger');
+      if (!el.classList.contains('bereit')) requestAnimationFrame(() => el.classList.add('bereit'));
+    };
+    setzen();
+    const ro = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(setzen) : null; ro && ro.observe(el);
+    return () => ro && ro.disconnect();
+  }, [wert, werte.length]);
+  return html`<div class="segment" role="group" aria-label=${label} ref=${ref}>
+    <span class="segment-anzeiger" aria-hidden="true" ref=${kapsel}></span>
     ${werte.map(([k, t, n]) => html`<button type="button" aria-pressed=${wert === k} onClick=${() => onChange(k)}>${t}${n != null && n !== '' && html`<span class="zaehler">${n}</span>`}</button>`)}
   </div>`;
 }
@@ -195,19 +234,26 @@ export function useAutoSpeichern(wert, { speichern, pruefen, verzoegerung = 600,
 
 /* ================= Menü ================= */
 export function Menue({ knopf, children, ausrichtung = 'rechts unten' }) {
-  const [auf, setAuf] = useState(false); const ref = useRef();
+  const [auf, setAufRoh] = useState(false); const [zu, setZu] = useState(false); const ref = useRef(); const t = useRef();
+  // Schließen schrumpft das Menü zu seinem Knopf zurück; erneutes Öffnen währenddessen fängt es ab (unterbrechbar)
+  const setAuf = v => {
+    clearTimeout(t.current);
+    if (v) { setZu(false); setAufRoh(true); return; }
+    setZu(true); t.current = setTimeout(() => { setAufRoh(false); setZu(false); }, ruhig() ? 100 : 120);
+  };
+  useEffect(() => () => clearTimeout(t.current), []);
   useEffect(() => {
-    if (!auf) return;
+    if (!auf || zu) return;
     const f = e => { if (!ref.current?.contains(e.target)) setAuf(false); };
     const k = e => e.key === 'Escape' && setAuf(false);
     document.addEventListener('pointerdown', f); document.addEventListener('keydown', k);
     return () => { document.removeEventListener('pointerdown', f); document.removeEventListener('keydown', k); };
-  }, [auf]);
+  }, [auf, zu]);
   // Lage beim Öffnen (vor dem Zeichnen) an den sichtbaren Bereich anpassen: nach links bzw. oben aufklappen, wenn der Platz fehlt
   const einpassen = el => { if (el && !el.dataset.eingepasst) { el.dataset.eingepasst = '1'; menueEinpassen(el, el.parentElement); } };
   return html`<div class="menue-anker" ref=${ref}>
-    ${knopf({ auf, umschalten: () => setAuf(!auf) })}
-    ${auf && html`<div class=${'menue ' + ausrichtung} role="menu" ref=${einpassen} onClick=${() => setAuf(false)}>${children}</div>`}
+    ${knopf({ auf: auf && !zu, umschalten: () => setAuf(!auf || zu) })}
+    ${auf && html`<div class=${'menue ' + ausrichtung + (zu ? ' zu' : '')} role="menu" ref=${einpassen} onClick=${() => setAuf(false)}>${children}</div>`}
   </div>`;
 }
 // Sichtbarer Bereich: der Inhaltsbereich (ohne Kopfleiste), unten begrenzt durch die schwebende Navigation, sonst das Fenster
@@ -242,8 +288,8 @@ export function menueEinpassen(m, anker) {
 export function Toasts() {
   const { toasts } = useStore(app);
   return html`<div class="toasts" role="status" aria-live="polite">${toasts.map(t => html`
-    <div class=${'toast' + (t.ton ? ' ' + t.ton : '')} key=${t.id}><${Icon} n=${t.icon || (t.ton === 'fehler' ? 'circle-alert' : 'circle-check')} /><span class="grow">${t.text}</span>
-      ${t.aktion && html`<button class="btn sm" onClick=${() => { t.aktion.f(); app.set(z => ({ toasts: z.toasts.filter(x => x.id !== t.id) })); }}>${t.aktion.text}</button>`}</div>`)}</div>`;
+    <div class=${'toast' + (t.ton ? ' ' + t.ton : '') + (t.zu ? ' zu' : '')} key=${t.id}><${Icon} n=${t.icon || (t.ton === 'fehler' ? 'circle-alert' : 'circle-check')} /><span class="grow">${t.text}</span>
+      ${t.aktion && !t.zu && html`<button class="btn sm" onClick=${() => { t.aktion.f(); toastWeg(t.id); }}>${t.aktion.text}</button>`}</div>`)}</div>`;
 }
 
 /* ================= Befehlspalette (Strg+K) ================= */

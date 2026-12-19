@@ -32,7 +32,7 @@
 .btn.icon-only { width: var(--control-h); padding: 0; }
 .btn.sm.icon-only { width: 30px; }
 .btn.voll { width: 100%; }
-.kbd { font-size: 11px; font-weight: var(--fw-medium); color: var(--text-subtle); border: 1px solid var(--border); border-radius: var(--r-xs); padding: 1px 5px; background: var(--surface-2); }
+.kbd { font-size: 11px; font-weight: var(--fw-medium); color: var(--text-muted); border: 1px solid var(--border); border-radius: var(--r-xs); padding: 1px 5px; background: var(--surface-2); }
 
 /* ---- Felder -------------------------------------------------------- */
 .feld { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
@@ -49,9 +49,9 @@
 }
 textarea.eingabe { height: auto; min-height: 84px; padding: var(--s-2) var(--s-3); resize: vertical; }
 select.eingabe { padding-right: 32px; background-image: linear-gradient(45deg, transparent 50%, var(--text-muted) 50%), linear-gradient(135deg, var(--text-muted) 50%, transparent 50%); background-position: calc(100% - 17px) 50%, calc(100% - 12px) 50%; background-size: 5px 5px; background-repeat: no-repeat; }
-.eingabe::placeholder { color: var(--text-subtle); }
-.eingabe:hover { border-color: var(--grau-300); }
-[data-theme="dark"] .eingabe:hover { border-color: #3A4555; }
+.eingabe::placeholder { color: var(--text-muted); opacity: 1; }
+@media (hover: hover) { .eingabe:hover { border-color: var(--grau-300); }
+[data-theme="dark"] .eingabe:hover { border-color: #3A4555; } }
 .eingabe:focus { outline: none; border-color: var(--primary); box-shadow: var(--focus-ring); }
 .eingabe.betrag { text-align: right; font-variant-numeric: tabular-nums; }
 .eingabe[aria-invalid="true"] { border-color: var(--fehler); }
@@ -72,7 +72,7 @@ select.eingabe { padding-right: 32px; background-image: linear-gradient(45deg, t
 .tabs { display: flex; gap: var(--s-1); border-bottom: 1px solid var(--border); overflow-x: auto; scrollbar-width: none; }
 .tabs::-webkit-scrollbar { display: none; }
 .tabs button { position: relative; border: 0; background: none; padding: 10px var(--s-3); font-weight: var(--fw-medium); color: var(--text-muted); white-space: nowrap; display: inline-flex; gap: 6px; align-items: center; border-radius: var(--r-sm) var(--r-sm) 0 0; }
-.tabs button:hover { color: var(--text); }
+@media (hover: hover) { .tabs button:hover { color: var(--text); } }
 .tabs button[aria-selected="true"] { color: var(--text); }
 .tabs button[aria-selected="true"]::after { content: ""; position: absolute; left: 8px; right: 8px; bottom: -1px; height: 2px; border-radius: 2px; background: var(--primary); }
 .tabs .zaehler { font-size: 11px; font-weight: var(--fw-semibold); padding: 0 6px; border-radius: var(--r-full); background: var(--surface-hover); color: var(--text-muted); line-height: 18px; }
@@ -142,7 +142,7 @@ table.tabelle { width: 100%; border-collapse: separate; border-spacing: 0; font-
 .wisch { position: relative; overflow: hidden; border-bottom: 1px solid var(--border); }
 .wisch:last-child { border-bottom: 0; }
 .wisch > .listzeile { border-bottom: 0; position: relative; z-index: 1; touch-action: pan-y; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none;
-  transition: transform var(--dur) var(--ease), background var(--dur-fast); }
+  transition: transform 320ms var(--ease-blatt), background var(--dur-fast); }
 .wisch > .listzeile.zieht { transition: none; }
 .wisch-aktion { position: absolute; top: 0; right: 0; bottom: 0; display: flex; align-items: center; justify-content: center; padding: 0 var(--s-4); }
 .wisch-loeschen { display: inline-grid; place-items: center; width: var(--control-h-touch); height: var(--control-h-touch); border: 0; border-radius: var(--r-full);
@@ -227,7 +227,8 @@ table.tabelle { width: 100%; border-collapse: separate; border-spacing: 0; font-
 .menue.oben { bottom: calc(100% + var(--menue-abstand)); top: auto; }
 .menue.unten { top: calc(100% + var(--menue-abstand)); bottom: auto; }
 .menue button { display: flex; width: 100%; align-items: center; gap: var(--s-3); border: 0; background: none; padding: 9px 10px; border-radius: 10px; text-align: left; color: var(--text); }
-.menue button:hover, .menue button:active { background: color-mix(in srgb, var(--text) 7%, transparent); }
+@media (hover: hover) { .menue button:hover { background: color-mix(in srgb, var(--text) 7%, transparent); } }
+.menue button:active { background: color-mix(in srgb, var(--text) 7%, transparent); }
 .menue button svg { color: var(--text-muted); }
 .menue hr { border: 0; border-top: 1px solid color-mix(in srgb, var(--text) 9%, transparent); margin: 6px 4px; }
 .menue .caps { padding: 6px 10px 4px; }

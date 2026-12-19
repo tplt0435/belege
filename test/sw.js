@@ -3,7 +3,7 @@
    Eigene Zwischenspeicher tragen das Präfix „derletal-“; nur diese werden aufgeräumt.
    Ausnahme: die Zwischenspeicher der bisherigen App an dieser Adresse (v1 … v8, ocr-v1) werden entfernt –
    die bisherige App liegt jetzt unter v1/ und verwendet eigene, anders benannte Speicher. */
-const VERSION = 'derletal-test-ee660fbcaa';
+const VERSION = 'derletal-test-c3acedf29d';
 const OCR = 'derletal-test-ocr-v1';
 const DATEIEN = ['./',
   'assets/favicon-32.png',

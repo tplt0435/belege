@@ -147,9 +147,15 @@
   --glas-schatten:  0 12px 32px -10px rgba(16, 24, 40, .22), 0 2px 8px -2px rgba(16, 24, 40, .08);
   --glas-schatten-tief: 0 28px 64px -16px rgba(16, 24, 40, .3), 0 6px 16px -6px rgba(16, 24, 40, .12);
   /* Bewegung: Feder (leichtes Nachschwingen) für Hervorhebung/Zurückfedern, kurz beim Drücken */
-  --ease-feder: cubic-bezier(.3, 1.25, .5, 1);
-  --ease-zurueck: cubic-bezier(.34, 1.56, .64, 1);
-  --dur-nav: 420ms; --dur-nav-farbe: 220ms; --dur-druck: 90ms; --dur-zurueck: 380ms;
+  /* v2.4: Überschwingen nur dort, wo eine Bewegung Schwung hat (Tab-Anzeiger wandert); Loslassen eines Knopfs
+     ohne Nachfedern (kritisch gedämpft, kräftiges ease-out). Kurven nach Emil Kowalski / Apple. */
+  --ease-feder: cubic-bezier(.3, 1.12, .5, 1);
+  --ease-zurueck: cubic-bezier(.23, 1, .32, 1);
+  --ease-out: cubic-bezier(.23, 1, .32, 1);        /* Ein-/Ausblenden von Bedienflächen */
+  --ease-blatt: cubic-bezier(.32, .72, 0, 1);      /* iOS-artige Blätter (Bottom-Sheet), Wischzeilen */
+  --dur-nav: 380ms; --dur-nav-farbe: 200ms; --dur-druck: 90ms; --dur-zurueck: 240ms;
+  --dur-blatt: 420ms; --dur-aus: 160ms;
+  --tab-inaktiv: #5E6874;   /* 5,3:1 auf der Glasleiste (vorher Grau 400: 2,4:1) */
   --content-max: 1280px;
   --control-h: 36px;     /* Desktop */
   --control-h-touch: 44px;
@@ -211,6 +217,8 @@
   --glas-schatten:  0 14px 36px -10px rgba(0, 0, 0, .65), 0 2px 8px -2px rgba(0, 0, 0, .4);
   --glas-schatten-tief: 0 30px 70px -16px rgba(0, 0, 0, .75), 0 6px 18px -6px rgba(0, 0, 0, .45);
 
+  --tab-inaktiv: #97A2AF;   /* 6,0:1 auf der dunklen Glasleiste */
+
   color-scheme: dark;
 }
 
@@ -235,5 +243,5 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-  :root { --dur-fast: 0ms; --dur: 0ms; --dur-slow: 0ms; --dur-nav: 0ms; --dur-nav-farbe: 0ms; --dur-druck: 0ms; --dur-zurueck: 0ms; }
+  :root { --dur-fast: 0ms; --dur: 0ms; --dur-slow: 0ms; --dur-nav: 0ms; --dur-nav-farbe: 0ms; --dur-druck: 0ms; --dur-zurueck: 0ms; --dur-blatt: 0ms; --dur-aus: 0ms; }
 }
