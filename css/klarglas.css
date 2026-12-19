@@ -366,6 +366,8 @@ button.kpi:active { transform: scale(.98); transition: transform 100ms var(--eas
 .icon-box { width: 32px; height: 32px; border-radius: 9px; display: grid; place-items: center; flex: none; color: #fff;
   background: linear-gradient(160deg, #3F8BD3, #0064AF); box-shadow: inset 0 1px 0 rgba(255, 255, 255, .25), 0 1px 2px rgba(0, 40, 80, .2); }
 .icon-box svg { width: 18px; height: 18px; stroke-width: 2; color: #fff; }
+.icon-box.gross { width: 48px; height: 48px; border-radius: 13px; background: linear-gradient(160deg, #3F8BD3, #0064AF); color: #fff; }
+.icon-box.gross svg { width: 24px; height: 24px; }
 
 /* Kachelfarben je Bereich (Mehr, Einstellungen) – farbige Kacheln wie in den Systemeinstellungen */
 .mehr-zeile[href="#/vertraege"] .icon-box   { background: linear-gradient(160deg, #5BA88A, #2F6B4F); }

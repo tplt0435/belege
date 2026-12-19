@@ -221,7 +221,7 @@ function App() {
   const grosserTitel = meta.zurueck == null || meta.zurueck === 'mehr' || !/:id$/.test(muster || '');   // jede Nicht-Detailseite: großer Titel im Inhalt statt gekürztem Kopfzeilentitel
   // Detailseiten (Beleg, Kunde, Objekt, Vertrag) tragen ihren Titel groß im Inhalt – die Kopfleiste zeigt ihn erst beim Scrollen
   const titelImInhalt = grosserTitel || /:id$/.test(muster || '');
-  const gescrollt = scroll > 4, titelSichtbar = !titelImInhalt || scroll > (basis === '' ? 70 : 34);
+  const gescrollt = scroll > 4, titelSichtbar = !titelImInhalt || scroll > (basis === '' || basis === 'willkommen' ? 70 : 34);
   const ueberfaellig = d.geladen ? G.kennzahlen(d.c).ueber.length : 0;
   useEffect(() => { const el = document.getElementById('inhalt'); if (el) el.scrollTop = 0; setScroll(0); }, [pfad]);
   useEffect(() => { document.title = `${meta.titel} · Derletal`; }, [meta.titel]);
@@ -248,7 +248,7 @@ function App() {
       <${Kopfzeile} meta=${meta} gescrollt=${gescrollt} />
       <${MobilKopf} meta=${meta} gescrollt=${gescrollt} grosserTitel=${titelImInhalt} titelSichtbar=${titelSichtbar} />
       <main id="inhalt" data-richtung=${verlauf.current.richtung || undefined} onScroll=${e => { const t = e.currentTarget.scrollTop; const neu = t > 70 ? 71 : t > 34 ? 35 : t > 4 ? 5 : 0; if (neu !== scroll) setScroll(neu); }}>
-        ${grosserTitel && basis !== '' && html`<h1 class="grosser-seitentitel nur-mobil" key=${'t' + pfad}>${meta.titel}</h1>`}${seite}</main>
+        ${grosserTitel && basis !== '' && basis !== 'willkommen' && html`<h1 class="grosser-seitentitel nur-mobil" key=${'t' + pfad}>${meta.titel}</h1>`}${seite}</main>
       <${TabLeiste} basis=${basis} ueberfaellig=${ueberfaellig} />
     </div>
     <${DialogRahmen} /><${Befehlspalette} eintraege=${paletteEintraege} /><${Toasts} />
