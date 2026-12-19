@@ -1,6 +1,6 @@
 // Einstellungen: Unternehmen, Logo, Bank & Steuer, Nummernkreise, Texte, Darstellung
 import { html, Icon, useState, useEffect, useRef, useStore, euro } from '../kern.js';
-import { Karte, Hinweis, SeitenKopf, Text, Bereich, Zahl, Schalter, Feld, app, setzeTheme, toast, fehlerToast, bestaetigen, useAutoSpeichern } from '../ui.js';
+import { Karte, Hinweis, SeitenKopf, Text, Bereich, Zahl, Schalter, Feld, app, setzeTheme, setzeMaterial, toast, fehlerToast, bestaetigen, useAutoSpeichern } from '../ui.js';
 import { useDaten, ctx } from '../zustand.js';
 import * as G from '../geschaeft.js';
 import * as A from '../aktionen.js';
@@ -25,7 +25,7 @@ function logoLaden(file) {
 
 export function Einstellungen() {
   const { c } = useDaten();
-  const { theme } = useStore(app);
+  const { theme, material } = useStore(app);
   const [e, setE] = useState(() => G.klon(c.einst));
   const [tab, setTab] = useState('firma');
   const eRef = useRef(e); eRef.current = e;
@@ -128,6 +128,11 @@ export function Einstellungen() {
         <${Karte} titel="Erscheinungsbild" untertitel="Gilt nur für dieses Gerät. „System“ folgt der Einstellung von iPhone bzw. Windows.">
           <div class="theme-wahl">${[['hell', 'Hell', 'sun'], ['dunkel', 'Dunkel', 'moon'], ['system', 'System', 'monitor']].map(([k, t, ic]) => html`
             <button class=${'theme-karte ' + k} aria-pressed=${theme === k} onClick=${() => setzeTheme(k)}><span class="vorschau"><span></span><span></span><span></span></span><span class="row"><${Icon} n=${ic} cls="klein" />${t}</span></button>`)}</div>
+        <//>
+        <${Karte} titel="Material" untertitel="Glas: Navigation, Menüs und Dialoge durchscheinend mit Unschärfe und Lichtkanten. Deckend: alle Glaseffekte aus, volle Flächen. Gilt nur für dieses Gerät.">
+          <div class="material-wahl" role="group" aria-label="Material">${[['glas', 'Glas', 'sparkles'], ['deckend', 'Deckend', 'circle-dot']].map(([k, t, ic]) => html`
+            <button class=${'material-karte ' + k} aria-pressed=${material === k} onClick=${() => setzeMaterial(k)}><span class="vorschau"><span></span></span><span class="row"><${Icon} n=${ic} cls="klein" />${t}</span></button>`)}</div>
+          ${material === 'glas' && html`<p class="micro muted" style="margin-top:var(--s-3)">Ist auf dem Gerät „Transparenz reduzieren“ oder „Kontrast erhöhen“ eingeschaltet, zeigt die App automatisch deckende Flächen.</p>`}
         <//>
         <${Karte} titel="Über Derletal"><div class="stack eng small">
           <p>Derletal – Angebote, Rechnungen, Kunden und Verträge. Läuft vollständig im Browser bzw. als App auf dem Home-Bildschirm, auch offline.</p>

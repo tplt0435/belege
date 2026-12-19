@@ -12,6 +12,7 @@ import { ablage, AblageFehler } from './github.js';
 import * as K from './krypto.js';
 import { zusammenfuehren, gleich } from './merge.js';
 import { vorgemerkteFestschreiben, klon, uid } from './geschaeft.js';
+import * as O from './original.js';
 
 export const PFAD = 'derletal-daten.enc', SCHLUESSEL_PFAD = 'derletal-schluessel.json', DATEI_ORDNER = 'dateien';
 const enc = new TextEncoder(), dec = new TextDecoder();
@@ -94,6 +95,9 @@ async function lauf(opt = {}) {
     let ergebnis = null;
     if (opt.op) ergebnis = opt.op(neu);           // z. B. Nummer vergeben – auf dem zusammengeführten, zentralen Stand
     const vorgemerkt = vorgemerkteFestschreiben(neu);
+    // Original-PDFs der in diesem Vorgang festgeschriebenen Belege: erst auf dem Gerät und in der zentralen Ablage sichern
+    // (jeweils durch Zurücklesen geprüft), danach wird der Stand mit den Nummern geschrieben. Fehler → nichts festgeschrieben.
+    await O.originaleSichern(neu, [lok, fern.stand], async d => { await O.lokalSichernGeprueft(d); await dateiHochladenGeprueft(d); });
 
     let neuSha = fern.sha;
     if (!fern.sha || !gleich(neu, fern.stand)) {
@@ -158,6 +162,23 @@ export function abgleichen(opt = {}) {
 }
 
 /* ---------- Dokumente (Original-PDFs, Scans) – einzeln verschlüsselt ---------- */
+// Eine Datei verschlüsselt in die zentrale Ablage schreiben und durch Zurücklesen prüfen (für Original-PDFs beim Festschreiben)
+async function dateiHochladenGeprueft(d) {
+  const pfad = DATEI_ORDNER + '/' + d.id + '.enc';
+  await gh.schreiben(pfad, await K.verschluesseln(d, key), null, 'Original-PDF · ' + konfig.geraet);
+  const f = await gh.lesen(pfad);
+  const z = f ? await K.entschluesseln(f.bytes, key) : null;
+  if (!z || z.hash !== d.hash || z.base64 !== d.base64) throw new Error('Das Original-PDF konnte nicht sicher in der zentralen Ablage gespeichert werden. Es wurde nichts festgeschrieben.');
+}
+// Eine fehlende Datei aus der zentralen Ablage holen (und auf dem Gerät ablegen) → Datei oder null
+export async function dateiHolen(id) {
+  if (!aktiv()) return null;
+  const f = await gh.lesen(DATEI_ORDNER + '/' + id + '.enc');
+  if (!f) return null;
+  const d = await K.entschluesseln(f.bytes, key);
+  await DB.dateiSpeichern(d);
+  return d;
+}
 let dateienGeprueft = false;
 async function dateienAbgleichen() {
   const fern = new Set((await gh.ordner(DATEI_ORDNER)).filter(n => n.endsWith('.enc')).map(n => n.slice(0, -4)));
@@ -169,7 +190,8 @@ async function dateienAbgleichen() {
     catch (e) { if (e.art !== 'konflikt') throw e; }
   }
   const st = await DB.stand();
-  const benoetigt = new Set(Object.values(st.rechnungen || {}).map(r => r.dateiId).filter(Boolean));
+  const benoetigt = new Set([...Object.values(st.rechnungen || {}), ...Object.values(st.angebote || {})]
+    .flatMap(r => [r.dateiId, r.original && r.original.id, r.rekonstruktion && r.rekonstruktion.id]).filter(Boolean));
   for (const id of benoetigt) {
     if (lokalIds.has(id) || !fern.has(id)) continue;
     const f = await gh.lesen(DATEI_ORDNER + '/' + id + '.enc');
@@ -186,6 +208,7 @@ export async function vorgang(op) {
     const lok = await DB.stand();
     const neu = klon(lok);
     const erg = op(neu);
+    await O.originaleSichern(neu, [lok], O.lokalSichernGeprueft);   // ohne Synchronisierung: Original zuerst auf dem Gerät sichern
     const r = await DB.standUebernehmen(neu, lok, { art: 'vorgang' });
     if (r.uebersprungen.length) throw new Error('Die Daten wurden gleichzeitig geändert – bitte erneut versuchen.');
     return erg;

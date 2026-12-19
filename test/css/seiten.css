@@ -237,3 +237,18 @@
 .entfernt-bereich .karte { margin-top: var(--s-2); }
 .entfernt-liste .listzeile { display: flex; align-items: center; gap: var(--s-3); }
 .entfernt-liste .listzeile > a { min-width: 0; color: inherit; text-decoration: none; }
+
+/* v2.4 – PDF-Fassung (Original / Rekonstruktion) */
+.pdf-fassung { display: inline-flex; align-items: center; gap: 6px; margin-top: 4px; line-height: 1.35; }
+.pdf-fassung .icon { flex: none; }
+.pdf-fassung.ist-original { color: var(--ok); }
+/* v2.4 – Vorschau im Stil der PDF-Gestaltung 2: Absätze mit Weißraum, schlanker QR-Bereich, Briefabschluss */
+.papier-abschluss { margin-top: 1.6em; }
+.papier-abschluss .papier-text { line-height: 1.5; margin: 0 0 .45em; }
+.papier-abschluss .papier-ku { margin-top: 1.4em; color: #5F6B66; font-size: .92em; }
+.papier-zahlung.schlank { align-items: center; border: 0; padding: 0; margin: 1.7em 0 0; }
+.papier-zahlung.schlank .papier-qr { width: 7.4em; height: 7.4em; }
+.papier-zahlung-satz { margin: 0; color: #5F6B66; }
+.papier-abschluss .papier-gruss { margin-top: 2em; }
+.papier-abschluss .papier-name { margin-top: 2.6em; line-height: 1.35; }
+.papier-firma { color: #5F6B66; font-size: .92em; }

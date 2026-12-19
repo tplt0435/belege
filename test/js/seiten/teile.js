@@ -1,9 +1,25 @@
 // Gemeinsame Teile für Beleg-Seiten: Papier-Vorschau (aus derselben Ansicht wie das PDF), Belegliste
 import { html, Icon, useState, useEffect, useRef, geheZu, euro, datum, datumKurz } from '../kern.js';
-import { StatusBadge, Leer, bestaetigen, hinweisDialog, toast, fehlerToast } from '../ui.js';
+import { StatusBadge, Leer, Hinweis, bestaetigen, hinweisDialog, toast, fehlerToast } from '../ui.js';
 import { ctx } from '../zustand.js';
 import * as G from '../geschaeft.js';
 import * as A from '../aktionen.js';
+import { pdfArt, ART_TEXT } from '../original.js';
+
+// PDF eines Belegs teilen / ansehen / herunterladen (Original bzw. gesicherte Rekonstruktion aus dem Speicher, sonst neu erzeugt)
+export function pdfMachen(typ, b, was) {
+  return A.pdfDatei(typ, b).then(d => (was === 'teilen' ? A.teilen(d, b.nr || 'Entwurf') : was === 'oeffnen' ? A.oeffnen(d) : A.herunterladen(d)))
+    .catch(e => fehlerToast(e, 'PDF'));
+}
+// Welche PDF-Fassung liegt vor? Original nur, wenn beim Festschreiben gespeichert – sonst ausdrücklich „Rekonstruktion“.
+export function PdfFassung({ b }) {
+  const art = pdfArt(b);
+  if (art === 'entwurf') return null;
+  const ref = b.original || b.rekonstruktion;
+  return html`<div class=${'pdf-fassung small ' + (art === 'original' ? 'ist-original' : 'muted')} title=${ref ? 'SHA-256: ' + ref.sha256 : ''}>
+    <${Icon} n=${art === 'original' ? 'shield-check' : 'history'} cls="klein" />
+    <span>${ART_TEXT[art]}${ref ? html` · gespeichert am ${datum(ref.erstellt.slice(0, 10))} · SHA-256 <span class="num">${ref.sha256.slice(0, 12)}…</span>` : ''}</span></div>`;
+}
 
 // Vorschau eines Belegs – nutzt PDF.ansicht, damit Bildschirm und PDF identisch sind
 export function Papier({ typ, b, c }) {
@@ -23,9 +39,14 @@ export function Papier({ typ, b, c }) {
     <table class="papier-pos"><thead><tr><th>Pos.</th><th>Leistung</th>${typ === 'ANG' && html`<th class="nur-desktop">Intervall</th>`}<th class="rechts">Menge</th><th class="rechts">Preis</th><th class="rechts">Betrag</th></tr></thead>
       <tbody>${a.positionen.map((p, i) => html`<tr><td>${i + 1}</td><td>${p.text}${typ === 'ANG' && html`<div class="micro muted nur-mobil">${p.intervall}</div>`}</td>${typ === 'ANG' && html`<td class="nur-desktop">${p.intervall}</td>`}<td class="rechts num nowrap">${p.menge} ${p.einheit}</td><td class="rechts num nowrap">${p.preis}</td><td class="rechts num nowrap">${p.betrag}</td></tr>`)}</tbody></table>
     ${a.summen.map(([t, w], i) => html`<div class=${'papier-summe' + (i === a.summen.length - 1 ? '' : ' neben')}><span>${t}</span><b class="num">${w}</b></div>`)}
-    ${a.nachText.map(t => html`<p class=${'papier-text klein' + (t.bold ? ' semibold' : '')}>${t.text}</p>`)}
+    ${a.layout >= 2 ? html`<div class="papier-abschluss">
+        ${a.nachText.map(t => html`<p class=${'papier-text klein' + (t.bold ? ' semibold' : '') + (t.ku ? ' papier-ku' : '')}>${t.text}</p>`)}
+        ${a.zahlung && html`<${ZahlungsBlock} z=${a.zahlung} />`}
+        <p class="papier-text klein papier-gruss">${a.gruss}</p>
+        <p class="papier-text klein papier-name"><b>${f.inhaber || ''}</b><br /><span class="papier-firma">${f.name || ''}</span></p></div>`
+    : html`${a.nachText.map(t => html`<p class=${'papier-text klein' + (t.bold ? ' semibold' : '')}>${t.text}</p>`)}
     ${a.zahlung && html`<${ZahlungsBlock} z=${a.zahlung} />`}
-    <p class="papier-text klein">${a.gruss}<br />${f.inhaber || f.name || ''}</p>
+    <p class="papier-text klein">${a.gruss}<br />${f.inhaber || f.name || ''}</p>`}
     <footer class="papier-fuss">${[f.bank && 'Bank: ' + f.bank, f.iban && 'IBAN ' + f.iban, f.bic && 'BIC ' + f.bic, f.stnr && 'Steuernr. ' + f.stnr].filter(Boolean).join(' · ')}</footer>
     ${a.entwurf && html`<div class="papier-wasserzeichen">ENTWURF</div>`}
   </article></div>`;
@@ -35,6 +56,11 @@ export function Papier({ typ, b, c }) {
 function ZahlungsBlock({ z }) {
   let qr = null;
   if (z.text) { try { qr = globalThis.EPC.svgPfad(z.text); } catch (e) { qr = null; } }
+  if (z.satz) return html`<section class="papier-zahlung schlank" aria-label="Zahlungs-QR-Code">
+    <div class="papier-qr">${qr ? html`<svg viewBox=${'0 0 ' + qr.groesse + ' ' + qr.groesse} role="img" aria-label="EPC-QR-Code für die Überweisung" shape-rendering="crispEdges"><rect width="100%" height="100%" fill="#fff" /><path d=${qr.d} fill="#000" /></svg>`
+      : html`<div class="papier-qr-platzhalter">${z.platzhalter}</div>`}</div>
+    <p class="papier-zahlung-satz">${z.satz}</p>
+  </section>`;
   return html`<section class="papier-zahlung" aria-label="Zahlungs-QR-Code">
     <div class="papier-qr">${qr ? html`<svg viewBox=${'0 0 ' + qr.groesse + ' ' + qr.groesse} role="img" aria-label="EPC-QR-Code für die Überweisung" shape-rendering="crispEdges"><rect width="100%" height="100%" fill="#fff" /><path d=${qr.d} fill="#000" /></svg>`
       : html`<div class="papier-qr-platzhalter">${z.platzhalter}</div>`}</div>
@@ -48,20 +74,31 @@ function ZahlungsBlock({ z }) {
    Nur echte Entwürfe: festgeschriebene Belege (mit Nummer) und vorgemerkte Entwürfe werden nie gelöscht –
    zusätzlich prüft A.entwurfLoeschen das noch einmal am gespeicherten Stand. */
 export const loeschbar = b => !!b && !b.nr && !b.festschreibenAngefordert;
-// Angebote: zusätzlich festgeschriebene, nie versendete und unverbindliche Angebote (werden „entfernt“, nicht gelöscht)
-export const entfernbar = (typ, b, c) => typ === 'ANG' && !!b && !!b.nr && !b.entfernt && !A.angebotEntfernbar(c, b);
-export async function angebotEntfernenFragen(a) {
-  const grund = A.angebotEntfernbar(ctx(), a);
-  if (grund) { hinweisDialog('Entfernen nicht möglich', grund); return false; }
-  const name = (a.kunde || {}).name;
-  const ok = await bestaetigen('Angebot ' + a.nr + ' entfernen?', html`<div class="stack eng"><p>Das Angebot${name ? html` für <b>${name}</b>` : ''} verschwindet aus der Liste. Es wurde nie als versendet markiert.</p>
-    <p class="small muted">Es wird nicht endgültig gelöscht: Unter „Angebote → Entfernte Angebote“ lässt es sich jederzeit wiederherstellen. Die Nummer ${a.nr} bleibt vergeben und wird nicht erneut verwendet.</p></div>`, { ok: 'Entfernen', gefahr: true });
+// Angebote: jedes Angebot (alle Status, auch Entwürfe) kann in den Papierkorb – nicht endgültig gelöscht, jederzeit wiederherstellbar
+export const entfernbar = (typ, b, c) => typ === 'ANG' && !!b && !A.angebotEntfernbar(c, b);
+export async function angebotEntfernenFragen(a, vorher) {
+  const c = ctx();
+  const grund = A.angebotEntfernbar(c, a);
+  if (grund) { hinweisDialog('Verschieben nicht möglich', grund); return false; }
+  const name = (a.kunde || {}).name || ((c.kunden || []).find(x => x.id === a.kundeId) || {}).name;
+  const hinweise = A.angebotHinweise(c, a);
+  const titel = (a.nr ? 'Angebot ' + a.nr : 'Angebotsentwurf') + ' in den Papierkorb?';
+  const ok = await bestaetigen(titel, html`<div class="stack eng"><p>Das Angebot${name ? html` für <b>${name}</b>` : ''} verschwindet aus allen Listen – auf allen Geräten.</p>
+    ${hinweise.length > 0 && html`<${Hinweis} ton="warn">${hinweise.map(h => html`<div>${h}</div>`)}<div>Es bleibt im Papierkorb mit Inhalt, Nummer, Status und Verknüpfungen vollständig nachvollziehbar.</div><//>`}
+    <p class="small muted">Nicht endgültig gelöscht: Unter „Angebote → Papierkorb“ lässt es sich jederzeit wiederherstellen.${a.nr ? ' Die Nummer ' + a.nr + ' bleibt vergeben und wird nicht erneut verwendet.' : ''}</p></div>`,
+    { ok: 'In den Papierkorb', gefahr: true });
   if (!ok) return false;
-  try { await A.angebotEntfernen(a.id); toast('Angebot ' + a.nr + ' entfernt', { icon: 'trash-2' }); return true; }
-  catch (e) { fehlerToast(e); return false; }
+  try {
+    if (vorher) await vorher();
+    await A.angebotEntfernen(a.id);
+    toast((a.nr ? 'Angebot ' + a.nr : 'Angebotsentwurf') + ' im Papierkorb', { icon: 'trash-2', dauer: 8000,
+      aktion: { text: 'Rückgängig', f: () => A.angebotWiederherstellen(a.id).then(() => toast('Wiederhergestellt')).catch(fehlerToast) } });
+    return true;
+  } catch (e) { fehlerToast(e); return false; }
 }
 export async function entwurfLoeschenFragen(typ, b, vorher) {
   if (!b) return false;
+  if (typ === 'ANG') return angebotEntfernenFragen(b, vorher);   // Angebotsentwürfe kommen ebenfalls in den Papierkorb
   if (b.nr) { toast('Festgeschriebene Belege können nicht gelöscht werden.', { ton: 'fehler' }); return false; }
   if (b.festschreibenAngefordert) { hinweisDialog('Löschen nicht möglich', 'Der Entwurf ist zum Festschreiben vorgemerkt. Bitte zuerst im Entwurf die Vormerkung aufheben.'); return false; }
   const k = (ctx().kunden || []).find(x => x.id === b.kundeId);
@@ -133,10 +170,10 @@ export function BelegListe({ typ, zeilen, c, leer, kompakt }) {
   const pfad = typ === 'RE' ? 'rechnungen/' : 'angebote/';
   const info = b => typ === 'RE' ? G.reInfo(c, b) : G.angInfo(c, b);
   const posText = b => (G.aktivePos(b)[0] || {}).text || '';
-  const kannWeg = b => loeschbar(b) || entfernbar(typ, b, c);
+  const kannWeg = b => (typ === 'ANG' ? entfernbar(typ, b, c) : loeschbar(b));
   const mitLoeschen = !kompakt && zeilen.some(kannWeg);
-  const loeschen = b => (b.nr ? angebotEntfernenFragen(b) : entwurfLoeschenFragen(typ, b));
-  const wegText = b => (b.nr ? 'Angebot entfernen: ' : 'Entwurf löschen: ');
+  const loeschen = b => (typ === 'ANG' ? angebotEntfernenFragen(b) : entwurfLoeschenFragen(typ, b));
+  const wegText = () => (typ === 'ANG' ? 'In den Papierkorb: ' : 'Entwurf löschen: ');
   return html`
     <div class="tabelle-wrap nur-desktop"><table class=${'tabelle' + (kompakt ? ' kompakt' : '')}>
       <thead><tr><th>Nummer</th><th>${kompakt ? 'Objekt / Leistung' : 'Kunde / Leistung'}</th><th>Datum</th>${kompakt ? '' : typ === 'RE' ? html`<th>Fällig</th>` : html`<th>Gültig bis</th>`}<th class="rechts">Betrag</th>${typ === 'RE' && !kompakt && html`<th class="rechts">Offen</th>`}<th>Status</th>${mitLoeschen && html`<th class="aktion-zelle"><span class="sr-only">Aktionen</span></th>`}</tr></thead>
@@ -147,7 +184,7 @@ export function BelegListe({ typ, zeilen, c, leer, kompakt }) {
         <td class="rechts num nowrap">${typ === 'RE' ? euro(i.gesamt) : i.hauptText}</td>
         ${typ === 'RE' && !kompakt && html`<td class="rechts num">${i.offen > 0 ? html`<span class="medium">${euro(i.offen)}</span>` : html`<span class="subtle">–</span>`}</td>`}
         <td><${StatusBadge} s=${i.status} /></td>
-        ${mitLoeschen && html`<td class="aktion-zelle">${kannWeg(b) && html`<button class="btn ghost icon-only sm zeile-loeschen" aria-label=${wegText(b) + (i.kunde.name || 'ohne Kunde')} title=${b.nr ? 'Angebot entfernen' : 'Entwurf löschen'}
+        ${mitLoeschen && html`<td class="aktion-zelle">${kannWeg(b) && html`<button class="btn ghost icon-only sm zeile-loeschen" aria-label=${wegText(b) + (i.kunde.name || 'ohne Kunde')} title=${typ === 'ANG' ? 'In den Papierkorb' : 'Entwurf löschen'}
           onClick=${e => { e.stopPropagation(); loeschen(b); }}><${Icon} n="trash-2" cls="klein" /></button>`}</td>`}</tr>`; })}</tbody></table></div>
     <div class="liste nur-mobil">${zeilen.map(b => { const i = info(b);
       const inhalt = html`<div class="grow"><div class="titel truncate">${i.kunde.name || 'Kein Kunde'}</div><div class="unter truncate num">${b.nr || 'Entwurf'} · ${datumKurz(b.datum)}${b.objekt ? ' · ' + b.objekt : ''}</div></div>

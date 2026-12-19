@@ -230,6 +230,7 @@ export function KonflikteSeite() {
         ${k.art === 'festgeschrieben' ? html`<p class="small">Der Beleg wurde auf dem anderen Gerät <b>festgeschrieben</b>, während er hier noch als Entwurf geändert wurde. Der festgeschriebene Stand gilt. Ihre Änderungen können als neuer Entwurf übernommen werden.</p>`
           : k.art === 'erhalten' ? html`<p class="small">Dieser <b>festgeschriebene</b> Beleg fehlte auf einem Gerät (z. B. nach dem Einspielen eines älteren Stands). Ausgestellte Belege werden nie durch den Abgleich gelöscht – er wurde <b>erhalten</b>. Bitte kurz prüfen.</p>`
           : k.art === 'loeschen' ? html`<p class="small">Der Datensatz wurde auf einem Gerät gelöscht und auf dem anderen geändert. Er wurde zur Sicherheit <b>behalten</b>.</p>`
+          : k.art === 'papierkorb' ? html`<p class="small">Das Angebot wurde fast gleichzeitig auf einem Gerät <b>in den Papierkorb verschoben</b> und auf dem anderen <b>wiederhergestellt</b>. Es gilt die spätere Aktion. Bei Bedarf unter „Angebote“ erneut verschieben oder im Papierkorb wiederherstellen.</p>`
           : html`<div class="tabelle-wrap"><table class="tabelle kompakt"><thead><tr><th>Feld</th><th>Jetzt gültig</th><th>Ihre Fassung</th></tr></thead>
             <tbody>${k.felder.map(f => html`<tr><td class="muted">${pfadText(f.pfad)}</td><td>${wertText(f.fern)}</td><td>${wertText(f.lokal)}</td></tr>`)}</tbody></table></div>`}
         <div class="row wrap">

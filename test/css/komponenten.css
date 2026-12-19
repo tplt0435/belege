@@ -252,3 +252,4 @@ dl.daten dd { margin: 0; text-align: right; font-variant-numeric: tabular-nums; 
 
 /* ---- Skeleton / Platzhalter --------------------------------------- */
 .geplant { border: 1px dashed var(--border-strong); border-radius: var(--r-lg); background: repeating-linear-gradient(135deg, transparent 0 10px, color-mix(in srgb, var(--surface-hover) 60%, transparent) 10px 20px); }
+.menue button.gefahr, .menue button.gefahr svg { color: var(--fehler); }

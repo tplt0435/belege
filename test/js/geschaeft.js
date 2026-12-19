@@ -181,6 +181,8 @@ export function naechsteNummerVorschau(c, typ, datum) {
 }
 
 // Festschreiben im Gesamtstand: Nummer vergeben, Beleg unveränderlich machen. Wirft bei unvollständigem Beleg.
+// Gestaltungsversion für neu festgeschriebene Belege (lib/pdf.js); bisherige Belege ohne Angabe bleiben Gestaltung 1
+const LAYOUT_AKTUELL = () => (globalThis.PDF && globalThis.PDF.LAYOUT) || 2;
 export function festschreibenImStand(st, typ, id, jetzt) {
   jetzt = jetzt || jetztIso();
   const store = typ === 'RE' ? 'rechnungen' : 'angebote';
@@ -192,8 +194,8 @@ export function festschreibenImStand(st, typ, id, jetzt) {
   if (f.length) throw new Error(f.join(' '));
   const v = typ === 'RE' ? rechnungVoll(c, b) : angebotVoll(c, b);
   const nr = L.naechsteNummer(typ, v.datum, c.einst, belegteNummern(c, typ));
-  const fest = Object.assign(klon(v), { nr, festgeschrieben: jetzt, geaendert: jetzt });
-  delete fest.festschreibenAngefordert; delete fest.festschreibenFehler;
+  const fest = Object.assign(klon(v), { nr, festgeschrieben: jetzt, geaendert: jetzt, layout: LAYOUT_AKTUELL() });
+  delete fest.festschreibenAngefordert; delete fest.festschreibenFehler; delete fest.original; delete fest.rekonstruktion;
   fest.positionen = aktivePos(fest).map(p => typ === 'RE' ? Object.assign({}, p, { vorlage: p.text, text: L.platzhalterRechnung(p.text, fest.von || fest.datum) })
     : Object.assign({}, p, { text: L.platzhalterAngebot(p.text) }));
   if (typ === 'RE') {
@@ -219,7 +221,8 @@ export function stornoImStand(st, id, jetzt, heute) {
   const sid = uid();
   Object.assign(s, { id: sid, nr, art: 'storno', datum: heute, faellig: heute, stornoVon: r.nr, stornoVonDatum: r.datum, zahlungen: [], monatlich: false,
     hinweis: '', festgeschrieben: jetzt, geaendert: jetzt, erstellt: jetzt, vertragId: r.vertragId || '',
-    positionen: (r.positionen || []).map(p => Object.assign({}, p, { preis: -L.num(p.preis) })) });
+    positionen: (r.positionen || []).map(p => Object.assign({}, p, { preis: -L.num(p.preis) })), layout: LAYOUT_AKTUELL() });
+  delete s.original; delete s.rekonstruktion;
   if (r.historisch) { s.betrag = -L.num(r.betrag); if (r.netto !== '' && r.netto !== undefined) s.netto = -L.num(r.netto); delete s.dateiId; delete s.dateiName; }
   st.rechnungen[sid] = s;
   st.rechnungen[id] = Object.assign(klon(r), { storniertDurch: nr, geaendert: jetzt });
@@ -244,7 +247,7 @@ export function zuruecknehmenImStand(st, id, jetzt) {
   const k = c.kunden.find(x => x.id === r.kundeId) || c.kunden.find(x => r.kunde && x.nr === r.kunde.nr);
   const e = klon(r);
   Object.assign(e, { nr: null, kundeId: k ? k.id : e.kundeId, festgeschrieben: null, geaendert: jetzt, positionen: (r.positionen || []).map(p => Object.assign({}, p, { text: p.vorlage || p.text })) });
-  for (const x of ['kunde', 'firma', 'texte', 'ku', 'ustSatz', 'faellig', 'ziel', 'ref', 'zeitraum']) delete e[x];
+  for (const x of ['kunde', 'firma', 'texte', 'ku', 'ustSatz', 'faellig', 'ziel', 'ref', 'zeitraum', 'layout', 'original', 'rekonstruktion']) delete e[x];
   st.rechnungen[id] = e;
   registrieren(st, 'RE', null, r.nr);
   const ein = st.meta.einstellungen && st.meta.einstellungen.wert;

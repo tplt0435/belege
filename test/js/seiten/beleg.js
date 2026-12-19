@@ -56,7 +56,7 @@ export function BelegEditor({ typ, id }) {
     posSetzen(i, { leistungId: l.id, text: l.text, einheit: l.einheit || '', preis: kp.preis, ...(re ? {} : { intervall: l.intervall || 'einmalig' }), menge: b.positionen[i].menge || 1 });
   };
 
-  const vorschau = () => { try { A.oeffnen(A.pdfDatei(typ, b)); } catch (e) { fehlerToast(e, 'Vorschau'); } };
+  const vorschau = () => A.pdfDatei(typ, b).then(A.oeffnen).catch(e => fehlerToast(e, 'Vorschau'));
   // Vor dem Löschen offene Eingaben speichern – sonst könnte das verzögerte Speichern den Entwurf wieder anlegen
   const loeschen = async () => { if (await entwurfLoeschenFragen(typ, gespeichert || b, () => auto.jetzt())) geheZu(re ? 'rechnungen' : 'angebote', true); };
   const festschreiben = async () => {

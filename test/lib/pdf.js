@@ -16,6 +16,9 @@ const W_BOLD=[0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,27
   const X = { B: 25, C: 34.5, D: 89, E: 116, F: 130, G: 145.5, H: 169, END: 188.5 };
   const PAD = 1.3;                     // Zellinnenabstand in pt
   const UNTEN = (297 - 23.4) * MM;     // Inhaltsgrenze unten (Fußzeile darunter)
+  /* Gestaltungsversionen: 1 = bisherige Gestaltung (alle vor v2.4 festgeschriebenen Belege werden unverändert so gezeichnet),
+     2 = ruhiger Briefabschluss (v2.4). Festgeschriebene Belege tragen ihre Version (b.layout), Entwürfe zeigen die aktuelle. */
+  const LAYOUT = 2;
 
   const SONDER = { 0x20AC: 0x80, 0x201A: 0x82, 0x0192: 0x83, 0x201E: 0x84, 0x2026: 0x85, 0x2020: 0x86, 0x2021: 0x87, 0x02C6: 0x88,
     0x2030: 0x89, 0x0160: 0x8A, 0x2039: 0x8B, 0x0152: 0x8C, 0x017D: 0x8E, 0x2018: 0x91, 0x2019: 0x92, 0x201C: 0x93, 0x201D: 0x94,
@@ -167,6 +170,51 @@ const W_BOLD=[0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,27
       S.linie(X.B * MM, X.END * MM, y, FARBE.line, 0.6);
       y += 6;
     }
+    // ---- Gestaltung 2: Absätze mit Weißraum, schlanker QR-Bereich, zusammengehaltener Schlussblock
+    const LH2 = 1.3;
+    function absatz2(text, size, opt) {      // Absatz über die ganze Breite, 1,3-facher Zeilenabstand
+      opt = opt || {};
+      const zeilen = umbrechen(text, size, opt.bold, volle);
+      const h = zeilen.length * size * LH2;
+      platz(h);
+      zeilen.forEach((z, i) => S.text(X.B * MM + PAD, y + size * 0.95 + i * size * LH2, z, size, opt));
+      y += h;
+    }
+    function qrMasse(z) {                    // Kantenlänge inkl. 4 Module Ruhezone: mind. 26 mm, Modul mind. 0,5 mm, höchstens 32 mm
+      const m = z && z.text ? EPC.matrix(z.text) : null;
+      const kante = m ? Math.min(32 * MM, Math.max(26 * MM, (m.n + 8) * 0.5 * MM)) : 26 * MM;
+      return { m, kante };
+    }
+    function briefabschluss() {
+      y += 20;                               // deutlicher Absatz zwischen Gesamtsumme und Zahlungshinweis
+      v.nachText.forEach((n, i) => {
+        if (n.ku) { y += 20; absatz2(n.text, 9, { farbe: FARBE.gray }); return; }   // § 19 UStG: eigener, zurückhaltender Absatz
+        if (i) y += 6;
+        absatz2(n.text, 10, { bold: n.bold });
+      });
+      const q = v.zahlung ? qrMasse(v.zahlung) : null;
+      const GRUSS_VOR = 28, NAME_VOR = 36;
+      const hoehe = (q ? 24 + q.kante : 0) + GRUSS_VOR + 13 + NAME_VOR + 13 + 11.7;
+      platz(hoehe);                          // QR-Code, Grußformel, Name und Firmenname bleiben zusammen
+      if (q) {
+        y += 24;
+        const x0 = X.B * MM, top = y, kante = q.kante;
+        if (q.m) {
+          const mod = kante / (q.m.n + 8);
+          for (const [r, c, l] of EPC.streifen(q.m)) S.rect(x0 + (c + 4) * mod, top + (r + 4) * mod, l * mod + 0.02, mod + 0.02, '000000');
+        } else {
+          S.rahmen(x0 + 4, top + 4, kante - 8, kante - 8, FARBE.line);
+          umbrechen(v.zahlung.platzhalter, 7.5, false, kante - 16).forEach((t, i) => S.text(x0 + kante / 2, top + kante / 2 - 4 + i * 9.5, t, 7.5, { farbe: FARBE.gray, align: 'center' }));
+        }
+        S.text(x0 + kante + 6 * MM, top + kante / 2 + 10 * 0.36, v.zahlung.satz, 10, { farbe: FARBE.gray });
+        y += kante;
+      }
+      y += GRUSS_VOR;
+      S.text(X.B * MM + PAD, y + 10 * 0.95, v.gruss, 10); y += 13;
+      y += NAME_VOR;
+      S.text(X.B * MM + PAD, y + 10 * 0.95, firm.inhaber, 10, { bold: true }); y += 13;
+      S.text(X.B * MM + PAD, y + 9 * 0.95, firm.name, 9, { farbe: FARBE.gray }); y += 11.7;
+    }
     let tabKopf = null;
     function platz(h) {
       if (y + h <= UNTEN) return;
@@ -213,6 +261,8 @@ const W_BOLD=[0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,27
       y += h;
     });
     tabKopf = null;
+    const v2 = v.layout >= 2;
+    if (v2) platz(23 * v.summen.length);   // Summenblock nie trennen
     v.summen.forEach((s, i) => {
       platz(23);
       const letzte = i === v.summen.length - 1;
@@ -227,15 +277,18 @@ const W_BOLD=[0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,27
       S.text(X.END * MM - PAD, b, s[1], 9.5, { align: 'right', bold: letzte });
       y += 23;
     });
-    y += 6;
-    for (const n of v.nachText) absatz(n.text, 10, n.h, { bold: n.bold, oben: true });
-    if (v.zahlung) zahlungsBlock(v.zahlung);
-    y += 10;
-    platz(15 + 18 + 15 + 15);
-    absatz(v.gruss, 10, 15);
-    y += 18;
-    absatz(firm.inhaber, 10, 15, { bold: true });
-    absatz(firm.name, 9, 15, { farbe: FARBE.gray });
+    if (v2) briefabschluss();
+    else {
+      y += 6;
+      for (const n of v.nachText) absatz(n.text, 10, n.h, { bold: n.bold, oben: true });
+      if (v.zahlung) zahlungsBlock(v.zahlung);
+      y += 10;
+      platz(15 + 18 + 15 + 15);
+      absatz(v.gruss, 10, 15);
+      y += 18;
+      absatz(firm.inhaber, 10, 15, { bold: true });
+      absatz(firm.name, 9, 15, { farbe: FARBE.gray });
+    }
 
     // Fußzeile auf jeder Seite (wie Excel-Seitenfußzeile, 9 pt grau)
     const fz = fusszeile(firm);
@@ -264,7 +317,7 @@ const W_BOLD=[0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,27
   }
 
   // ---------------------------------------------------------------- PDF-Datei schreiben
-  function pdfBytes(seiten, logo, titel) {
+  function pdfBytes(seiten, logo, titel, betreff) {
     const enc = s => { const a = new Uint8Array(s.length); for (let i = 0; i < s.length; i++) a[i] = s.charCodeAt(i) & 255; return a; };
     const teile = []; let laenge = 0; const offs = [];
     const add = (x) => { const b = typeof x === 'string' ? enc(x) : x; teile.push(b); laenge += b.length; };
@@ -284,7 +337,7 @@ const W_BOLD=[0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,27
       obj(pageNr(i) + 1, [`<< /Length ${enc(inhalt).length} >>\nstream\n`, inhalt, '\nendstream']);
     });
     const infoNr = pageNr(nS);
-    obj(infoNr, `<< /Title ${hex(titel)} /Producer (Belege-App) >>`);
+    obj(infoNr, `<< /Title ${hex(titel)}${betreff ? ' /Subject ' + hex(betreff) : ''} /Producer (Belege-App) >>`);
     const xref = laenge;
     let x = `xref\n0 ${infoNr + 1}\n0000000000 65535 f \n`;
     for (let i = 1; i <= infoNr; i++) x += String(offs[i]).padStart(10, '0') + ' 00000 n \n';
@@ -301,6 +354,7 @@ const W_BOLD=[0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,27
     const firma = b.firma || ctx.firma;            // festgeschriebene Belege: gespeicherter Stand
     const k = b.kunde || {};
     const entwurf = !b.nr;
+    const layout = b.nr ? (b.layout || 1) : LAYOUT;
     const empf = [k.name, k.zusatz || k.strasse, k.zusatz ? k.strasse : [k.plz, k.ort].join(' ').trim(), k.zusatz ? [k.plz, k.ort].join(' ').trim() : '']
       .filter((z, i) => i === 0 || z);
     const nrTxt = b.nr || 'Entwurf';
@@ -311,7 +365,7 @@ const W_BOLD=[0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,27
       const end = L.angebotEndsumme(s, b.abrechnung);   // vom Benutzer gewählte Abrechnungsart (ohne Angabe: wie bisher)
       const ku = b.ku !== false;
       return {
-        typ, entwurf, firma, logo: ctx.logo, empf,
+        typ, entwurf, layout, firma, logo: ctx.logo, empf,
         info: [['Angebotsnummer', nrTxt, 10, nrFarbe], ['Angebotsdatum', L.dt(b.datum)], ['Gültig bis', L.dt(b.gueltigBis)],
           ['Kundennummer', k.nr || ''], ['Ansprechpartner', firma.inhaber]],
         titel: 'ANGEBOT' + (entwurf ? '  ·  ENTWURF' : ''),
@@ -335,7 +389,7 @@ const W_BOLD=[0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,27
     const ku = b.ku !== false;
     const s = L.rechnungSummen(pos, ku, b.ustSatz);
     return {
-      typ, entwurf, firma, logo: ctx.logo, empf,
+      typ, entwurf, layout, firma, logo: ctx.logo, empf,
       info: [['Rechnungsnummer', nrTxt, 10, nrFarbe], ['Rechnungsdatum', L.dt(b.datum)], ['Kundennummer', k.nr || ''],
         ['Leistungszeitraum', b.von ? L.dt(b.von) + ' – ' + L.dt(b.bis) : 'entspricht Rechnungsdatum', 9],
         ['Zahlbar bis', storno ? '–' : L.dt(b.faellig)]],
@@ -346,13 +400,18 @@ const W_BOLD=[0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,27
       positionen: pos.map((p, i) => ({ text: b.nr ? p.text : L.platzhalterRechnung(p.text, b.von || b.datum), menge: L.menge(p.menge), einheit: p.einheit,
         preis: p.preis === '' ? '' : L.eur(p.preis), betrag: L.eur(s.zeilen[i].betrag) })),
       summen: L.rechnungSummenZeilen(s, ku).map(z => [z[0], L.eur(z[1])]),
-      nachText: [
+      nachText: layout >= 2 ? [
+        { text: storno ? 'Diese Stornorechnung hebt die Rechnung ' + b.stornoVon + ' vollständig auf. Bereits gezahlte Beträge werden erstattet bzw. verrechnet.'
+          : 'Bitte überweisen Sie den Gesamtbetrag von ' + L.zahl(s.gesamt, 2) + ' € bis zum ' + L.dt(b.faellig) + ' (' + b.ziel + ' Tage nach Rechnungsdatum) unter Angabe der Rechnungsnummer auf das unten genannte Konto.' },
+        b.hinweis ? { text: 'Hinweis: ' + b.hinweis } : null,
+        b.von ? null : { text: 'Das Leistungsdatum entspricht dem Rechnungsdatum.' },
+        ku ? { text: b.texte.kuText, ku: true } : null].filter(Boolean) : [
         { text: storno ? 'Diese Stornorechnung hebt die Rechnung ' + b.stornoVon + ' vollständig auf. Bereits gezahlte Beträge werden erstattet bzw. verrechnet.'
           : 'Bitte überweisen Sie den Gesamtbetrag von ' + L.zahl(s.gesamt, 2) + ' € bis zum ' + L.dt(b.faellig) + ' (' + b.ziel + ' Tage nach Rechnungsdatum) unter Angabe der Rechnungsnummer auf das unten genannte Konto.', h: 28 },
         ku ? { text: b.texte.kuText, h: 15, bold: true } : null,
         b.hinweis ? { text: 'Hinweis: ' + b.hinweis, h: 26 } : null,
         b.von ? null : { text: 'Das Leistungsdatum entspricht dem Rechnungsdatum.', h: 15 }].filter(Boolean),
-      zahlung: zahlungsAnsicht(b, storno, entwurf, s.gesamt),
+      zahlung: zahlungsAnsicht(b, storno, entwurf, s.gesamt, layout),
       gruss: b.texte.gruss
     };
   }
@@ -360,8 +419,13 @@ const W_BOLD=[0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,27
   /* Zahlungs-QR-Code: festgeschriebene Rechnungen verwenden ausschließlich den beim Festschreiben gespeicherten EPC-Text
      (b.epc) – spätere Änderungen der Bankdaten verändern ihn nicht. Vor v2.3 festgeschriebene Rechnungen haben keinen Code
      und bleiben unverändert. Entwürfe zeigen einen Platzhalter, denn die Rechnungsnummer entsteht erst beim Festschreiben. */
-  function zahlungsAnsicht(b, storno, entwurf, gesamt) {
+  function zahlungsAnsicht(b, storno, entwurf, gesamt, layout) {
     if (storno || b.historisch || !(gesamt > 0)) return null;
+    if (layout >= 2) {                       // nur QR-Code und ein kurzer Satz – Bankdaten stehen in der Fußzeile
+      const satz = 'Ganz bequem online bezahlen.';
+      if (b.nr) return b.epc && EPC && EPC.lesen(b.epc) ? { text: b.epc, satz } : null;
+      return { text: '', platzhalter: 'QR-Code entsteht beim Festschreiben', satz };
+    }
     const titel = 'Einfach mit Ihrer Banking-App scannen und bezahlen.';
     if (b.nr) {
       const f = b.epc && EPC ? EPC.lesen(b.epc) : null;
@@ -374,17 +438,23 @@ const W_BOLD=[0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,27
   const zahlungsZeilen = f => [['Empfänger', f.empfaenger], ['IBAN', EPC.ibanAnzeige(f.iban)], ...(f.bic ? [['BIC', f.bic]] : []),
     ['Betrag', Logik.eur(f.betrag)], ['Verwendungszweck', f.zweck]];
 
-  function erstellen(typ, beleg, ctx) {
+  /* opt.art: 'original' (beim Festschreiben archiviert) | 'rekonstruktion' (aus gespeicherten Daten neu erzeugt, keine Originaldatei).
+     Die Kennzeichnung steht nur in den PDF-Eigenschaften und im Dateinamen, nicht im sichtbaren Dokument. */
+  function erstellen(typ, beleg, ctx, opt) {
+    opt = opt || {};
     const v = ansicht(typ, beleg, ctx);
     const seiten = zeichnen(v);
-    return pdfBytes(seiten, v.logo, (typ === 'ANG' ? 'Angebot ' : 'Rechnung ') + (beleg.nr || 'Entwurf'));
+    const betreff = opt.art === 'original' ? 'Original-PDF, erzeugt beim Festschreiben (Gestaltung ' + v.layout + ')'
+      : opt.art === 'rekonstruktion' ? 'Rekonstruktion aus gespeicherten Daten (Gestaltung ' + v.layout + ') - keine Originaldatei' : '';
+    return pdfBytes(seiten, v.logo, (typ === 'ANG' ? 'Angebot ' : 'Rechnung ') + (beleg.nr || 'Entwurf'), betreff);
   }
-  function dateiname(typ, b) {
+  function dateiname(typ, b, opt) {
     const um = { 'ä': 'ae', 'ö': 'oe', 'ü': 'ue', 'Ä': 'Ae', 'Ö': 'Oe', 'Ü': 'Ue', 'ß': 'ss' };
     const name = String((b.kunde && b.kunde.name) || '').replace(/[äöüÄÖÜß]/g, c => um[c]).replace(/[^A-Za-z0-9]+/g, '_').replace(/^_|_$/g, '');
-    return (b.nr || (typ === 'ANG' ? 'Angebot' : 'Rechnung') + '_Entwurf') + (b.art === 'storno' ? '_Storno' : '') + (name ? '_' + name : '') + '.pdf';
+    return (b.nr || (typ === 'ANG' ? 'Angebot' : 'Rechnung') + '_Entwurf') + (b.art === 'storno' ? '_Storno' : '') + (name ? '_' + name : '')
+      + (opt && opt.art === 'rekonstruktion' ? '_Rekonstruktion' : '') + '.pdf';
   }
 
-  const api = { erstellen, ansicht, dateiname, breite, umbrechen };
+  const api = { erstellen, ansicht, dateiname, breite, umbrechen, LAYOUT };
   if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.PDF = api;
 })(typeof self !== 'undefined' ? self : this);

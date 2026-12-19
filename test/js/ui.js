@@ -3,8 +3,10 @@ import { html, Icon, useState, useEffect, useRef, useMemo, store, useStore, euro
 
 /* ================= App-Zustand der Oberfläche ================= */
 const THEME_KEY = 'derletal-design';
+const MATERIAL_KEY = 'derletal-material';   // 'glas' (Standard) | 'deckend' – gilt nur für dieses Gerät
 export const app = store({
   theme: (() => { try { return localStorage.getItem(THEME_KEY) || 'system'; } catch (e) { return 'system'; } })(),
+  material: (() => { try { return localStorage.getItem(MATERIAL_KEY) === 'deckend' ? 'deckend' : 'glas'; } catch (e) { return 'glas'; } })(),
   toasts: [], dialog: null, palette: false,
   speichern: { text: '', art: '' },   // Anzeige „Gespeichert …“
 });
@@ -14,6 +16,8 @@ export function wendeThemeAn(t) {
   document.querySelector('meta[name="theme-color"]')?.setAttribute('content', dunkel ? '#0D1015' : '#F6F7F9');
 }
 export function setzeTheme(t) { try { localStorage.setItem(THEME_KEY, t); } catch (e) { /* privat */ } app.set({ theme: t }); wendeThemeAn(t); }
+export function wendeMaterialAn(m) { if (m === 'deckend') document.documentElement.dataset.material = 'deckend'; else delete document.documentElement.dataset.material; }
+export function setzeMaterial(m) { m = m === 'deckend' ? 'deckend' : 'glas'; try { localStorage.setItem(MATERIAL_KEY, m); } catch (e) { /* privat */ } app.set({ material: m }); wendeMaterialAn(m); }
 matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => wendeThemeAn(app.get().theme));
 
 let toastId = 0;
