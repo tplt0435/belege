@@ -52,7 +52,9 @@ export function squirclePfad(w, h, radius, glaettung = 0.6) {
 
 // Fläche mit kontinuierlichen Ecken als SVG hinter dem Inhalt; passt sich der Größe des Elternelements an.
 // Um 0,5 px eingerückt, damit ein 1-px-Rand (stroke) vollständig sichtbar ist. Farbe/Rand kommen aus CSS (fill/stroke über die Klasse), damit Hell/Dunkel unverändert funktionieren.
-export function SquircleFlaeche({ radius, glaettung = 0.6, cls = '' }) {
+// clip: schneidet zusätzlich das Elternelement auf dieselbe Form zu (clip-path) – für die Glasfläche, deren
+// Hintergrundunschärfe (backdrop-filter) sonst rechteckig wäre.
+export function SquircleFlaeche({ radius, glaettung = 0.6, cls = '', clip = false }) {
   const ref = useRef(); const [g, setG] = useState({ w: 0, h: 0 });
   useEffect(() => {
     const el = ref.current && ref.current.parentElement; if (!el) return;
@@ -61,6 +63,10 @@ export function SquircleFlaeche({ radius, glaettung = 0.6, cls = '' }) {
     if (typeof ResizeObserver === 'undefined') { addEventListener('resize', messen); return () => removeEventListener('resize', messen); }
     const ro = new ResizeObserver(messen); ro.observe(el); return () => ro.disconnect();
   }, []);
+  useEffect(() => {
+    const el = clip && ref.current && ref.current.parentElement; if (!el || !(g.w > 0)) return;
+    el.style.clipPath = el.style.webkitClipPath = `path('${squirclePfad(g.w, g.h, radius, glaettung)}')`;
+  }, [clip, g.w, g.h, radius, glaettung]);
   return html`<svg ref=${ref} class=${'squircle ' + cls} aria-hidden="true" focusable="false" width=${g.w} height=${g.h} viewBox=${`0 0 ${g.w || 1} ${g.h || 1}`}>
     ${g.w > 0 && html`<path transform="translate(0.5 0.5)" d=${squirclePfad(g.w - 1, g.h - 1, radius, glaettung)} />`}</svg>`;
 }

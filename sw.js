@@ -3,18 +3,35 @@
    Eigene Zwischenspeicher tragen das Präfix „derletal-“; nur diese werden aufgeräumt.
    Ausnahme: die Zwischenspeicher der bisherigen App an dieser Adresse (v1 … v8, ocr-v1) werden entfernt –
    die bisherige App liegt jetzt unter v1/ und verwendet eigene, anders benannte Speicher. */
-const VERSION = 'derletal-app-aed701f390';
+const VERSION = 'derletal-app-d2a0e02581';
 const OCR = 'derletal-ocr-v1';
 const DATEIEN = ['./',
   'assets/favicon-32.png',
+  'assets/logo-dunkel.png',
+  'assets/logo-hell.png',
   'assets/logo.png',
+  'assets/marke-dunkel.png',
+  'assets/marke-hell.png',
   'css/app.css',
   'css/basis.css',
+  'css/glas.css',
+  'css/klarglas.css',
   'css/komponenten.css',
   'css/layout.css',
   'css/seiten.css',
   'css/tokens.css',
   'derletal.webmanifest',
+  'icons/app-dunkel-180.png',
+  'icons/app-dunkel-192.png',
+  'icons/app-dunkel-32.png',
+  'icons/app-dunkel-512.png',
+  'icons/app-dunkel-maskable-512.png',
+  'icons/app-hell-180.png',
+  'icons/app-hell-192.png',
+  'icons/app-hell-32.png',
+  'icons/app-hell-512.png',
+  'icons/app-hell-maskable-512.png',
+  'icons/app-monochrom-512.png',
   'icons/derletal-apple-touch-180.png',
   'icons/derletal-favicon-32.png',
   'icons/derletal-icon-192.png',
@@ -36,6 +53,7 @@ const DATEIEN = ['./',
   'js/main.js',
   'js/merge.js',
   'js/neu.js',
+  'js/original.js',
   'js/seiten/angebote.js',
   'js/seiten/beleg.js',
   'js/seiten/einstellungen.js',
@@ -58,6 +76,7 @@ const DATEIEN = ['./',
   'js/uebernahme.js',
   'js/ui.js',
   'js/zustand.js',
+  'lib/epc.js',
   'lib/logic.js',
   'lib/pdf.js',
   'lib/pdftext.js',
@@ -66,7 +85,8 @@ const DATEIEN = ['./',
   'vendor/inter-5.3.2/inter-latin-wght-normal.woff2',
   'vendor/lucide-1.94.0/icons.js',
   'vendor/preact-11.3.0/hooks.mjs',
-  'vendor/preact-11.3.0/preact.mjs'];
+  'vendor/preact-11.3.0/preact.mjs',
+  'vendor/qrcode-generator-1.4.4/qrcode.js'];
 const ALT = /^(v\d+|ocr-v1)$/;
 
 self.addEventListener('install', e => {

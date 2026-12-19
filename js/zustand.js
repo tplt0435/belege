@@ -3,9 +3,10 @@
 import { store, useStore } from './kern.js';
 import * as DB from './speicher.js';
 import { einstNormalisieren, STANDARD, klon } from './geschaeft.js';
+import { imPapierkorb } from './merge.js';
 
 const LEER = { einst: einstNormalisieren(klon(STANDARD)), eingerichtet: false, logo: null, logoBytes: null, nummern: { RE: {}, ANG: {} },
-  kunden: [], leistungen: [], angebote: [], rechnungen: [], vertraege: [] };
+  kunden: [], leistungen: [], angebote: [], angeboteEntfernt: [], rechnungen: [], vertraege: [] };
 
 export const daten = store({ geladen: false, c: LEER, meta: {}, konflikte: [], fehler: null });
 export const useDaten = () => useStore(daten);
@@ -34,7 +35,9 @@ function ladenIntern() {
         nummern: (m.nummern && m.nummern.wert) || { RE: {}, ANG: {} },
         kunden: Object.values(st.kunden || {}).sort((a, b) => String(a.name || '').localeCompare(String(b.name || ''), 'de')),
         leistungen: Object.values(st.leistungen || {}).sort((a, b) => String(a.nr || '').localeCompare(String(b.nr || ''))),
-        angebote: Object.values(st.angebote || {}), rechnungen: Object.values(st.rechnungen || {}), vertraege: Object.values(st.vertraege || {}),
+        // Angebote im Papierkorb bleiben vollständig gespeichert (Inhalt, Nummer, Status, Verknüpfungen), erscheinen aber nur im Papierkorb
+        angebote: Object.values(st.angebote || {}).filter(a => !imPapierkorb(a)), angeboteEntfernt: Object.values(st.angebote || {}).filter(imPapierkorb),
+        rechnungen: Object.values(st.rechnungen || {}), vertraege: Object.values(st.vertraege || {}),
       };
       const meta = { letztesBackup: await DB.meta('letztesBackup'), aenderungen: (await DB.meta('aenderungen')) || 0, uebernahme: await DB.meta('uebernahme') };
       const konflikte = await DB.konflikte();

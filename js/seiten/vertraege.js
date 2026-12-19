@@ -30,11 +30,11 @@ export function VertraegeListe() {
       <div style="margin-top:8px"><button class="btn sm primary" disabled=${laeuft} onClick=${alleAbrechnen}>Rechnungsentwürfe anlegen</button></div><//></div>`}
     <div class="werkzeugleiste"><${Segment} label="Filter" wert=${filter} onChange=${setFilter} werte=${[['Aktiv', 'Aktiv'], ['Beendet', 'Beendet'], ['alle', 'Alle']]} /></div>
     <div class="karte">${!zeilen.length ? html`<${Leer} icon="repeat" titel=${c.vertraege.length ? 'Keine Verträge in dieser Ansicht' : 'Noch keine Verträge'} text="Ein Vertrag beschreibt eine regelmäßige Reinigung mit festem Preis. Die App schlägt dann jeden Monat (bzw. jedes Quartal …) die Rechnung vor." aktion=${!c.vertraege.length && html`<button class="btn primary" onClick=${() => neu('vertrag')}><${Icon} n="plus" />Neuer Vertrag</button>`} />` : html`
-      <div class="tabelle-wrap nur-desktop"><table class="tabelle"><thead><tr><th>Vertrag</th><th>Kunde / Objekt</th><th>Rhythmus</th><th class="rechts">Monatswert</th><th>Nächste Abrechnung</th><th>Status</th></tr></thead>
+      <div class="tabelle-wrap nur-desktop"><table class="tabelle"><thead><tr><th>Vertrag</th><th>Kunde / Objekt</th><th class="spalte-neben">Rhythmus</th><th class="rechts">Monatswert</th><th>Nächste Abrechnung</th><th>Status</th></tr></thead>
         <tbody>${zeilen.map(v => { const k = G.kundeVon(c, v.kundeId); const na = G.naechsteAbrechnung(c, v, heute); return html`<tr class="klickbar" key=${v.id} onClick=${() => geheZu('vertraege/' + v.id)}>
           <td><div class="primaer">${v.nr}</div><div class="sekundaer truncate">${v.bezeichnung}</div></td>
-          <td style="max-width:280px"><div class="primaer truncate">${k ? k.name : html`<span class="muted">Kein Kunde</span>`}</div><div class="sekundaer truncate">${v.objekt}</div></td>
-          <td class="muted">${G.rhythmusText(v.rhythmus)}${v.abrechnung === 'voraus' ? ' · im Voraus' : ''}</td><td class="rechts num">${euro(G.vertragMonatswert(v))}</td>
+          <td class="spalte-text"><div class="primaer truncate">${k ? k.name : html`<span class="muted">Kein Kunde</span>`}</div><div class="sekundaer truncate">${v.objekt}</div></td>
+          <td class="muted spalte-neben">${G.rhythmusText(v.rhythmus)}${v.abrechnung === 'voraus' ? ' · im Voraus' : ''}</td><td class="rechts num">${euro(G.vertragMonatswert(v))}</td>
           <td class="muted num">${vStatus(v, heute) === 'Aktiv' && na ? datum(na.datum) : '–'}</td><td><${StatusBadge} s=${vStatus(v, heute)} /></td></tr>`; })}</tbody></table></div>
       <div class="liste nur-mobil">${zeilen.map(v => { const k = G.kundeVon(c, v.kundeId); return html`<a class="listzeile" key=${v.id} href=${'#/vertraege/' + v.id}>
         <span class="icon-box"><${Icon} n="repeat" /></span><div class="grow"><div class="titel truncate">${k ? k.name : 'Kein Kunde'}</div><div class="unter truncate">${v.nr} · ${G.rhythmusText(v.rhythmus)}${v.objekt ? ' · ' + v.objekt : ''}</div></div>

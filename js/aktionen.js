@@ -5,6 +5,8 @@ import * as DB from './speicher.js';
 import * as Sync from './sync.js';
 import { ctx, laden } from './zustand.js';
 import * as G from './geschaeft.js';
+import * as O from './original.js';
+import * as M from './merge.js';
 
 const L = globalThis.Logik;
 const jetzt = G.jetztIso;
@@ -22,7 +24,7 @@ export const leistungSpeichern = l => speichern('leistungen', l);
 export const vertragSpeichern = v => speichern('vertraege', v);
 export async function kundeLoeschen(k) {
   const c = ctx();
-  if (G.belegeVonKunde(c.rechnungen, k).length || G.belegeVonKunde(c.angebote, k).length || c.vertraege.some(v => v.kundeId === k.id))
+  if (G.belegeVonKunde(c.rechnungen, k).length || G.belegeVonKunde(c.angebote, k).length || G.belegeVonKunde(c.angeboteEntfernt || [], k).length || c.vertraege.some(v => v.kundeId === k.id))
     throw new Error('Kunden mit Belegen oder Verträgen können nicht gelöscht werden. Stattdessen „inaktiv“ setzen.');
   await DB.loesche('kunden', k.id);
 }
@@ -60,6 +62,91 @@ export async function neuerEntwurf(typ, vorlage) {
   const b = vorlage || G.neuerBeleg(typ);
   await speichern(STORE[typ], b);
   return b;
+}
+
+/* ---------- Papierkorb für Angebote (v2.4) ----------
+   Jedes Angebot – Entwurf, offen, angenommen, abgelehnt, abgelaufen – kann in den Papierkorb verschoben und wiederhergestellt
+   werden. Es bleibt dabei vollständig gespeichert (Inhalt, Nummer, Status, Verknüpfungen, Original-PDF), in Abgleich und Backup.
+   Markierung: Zeitstempel „entfernt“ / „wiederhergestellt“ (siehe merge.js) – ältere Datenstände können sie nicht verlieren.
+   Endgültig gelöscht werden können nur Entwürfe im Papierkorb; festgeschriebene Angebote nie (Nummern bleiben nachvollziehbar). */
+export const imPapierkorb = b => M.imPapierkorb(b);
+// Sperrgrund ('' = möglich). Nur ein zum Festschreiben vorgemerkter Entwurf wartet auf die Nummernvergabe und bleibt gesperrt.
+export function angebotEntfernbar(c, a) {
+  if (!a) return 'Angebot nicht gefunden.';
+  if (M.imPapierkorb(a)) return 'Das Angebot liegt bereits im Papierkorb.';
+  if (!a.nr && a.festschreibenAngefordert) return 'Der Entwurf ist zum Festschreiben vorgemerkt. Bitte zuerst die Vormerkung aufheben.';
+  return '';
+}
+// Hinweise für die Sicherheitsabfrage (Verknüpfungen, Status) – sperren nichts
+export function angebotHinweise(c, a) {
+  const h = [];
+  const re = c.rechnungen.filter(r => a.nr && r.angebotNr === a.nr).map(r => r.nr || 'Entwurf');
+  const ve = c.vertraege.filter(v => a.nr && v.angebotNr === a.nr).map(v => v.nr || 'ohne Nummer');
+  if (a.status === 'Angenommen') h.push('Das Angebot ist angenommen.');
+  if (a.versendet) h.push('Das Angebot ist als versendet markiert.');
+  if (re.length) h.push('Rechnung ' + re.join(', ') + ' bezieht sich darauf.');
+  if (ve.length) h.push('Vertrag ' + ve.join(', ') + ' bezieht sich darauf.');
+  return h;
+}
+const geraetName = () => { const k = Sync.konfiguration(); return (k && k.geraet) || Sync.geraetVorschlag(); };
+const spaeter = (t, als) => (als && t <= als ? new Date(Date.parse(als) + 1).toISOString() : t);   // immer nach dem Vergleichswert
+export async function angebotEntfernen(id) {
+  const a = await DB.hole('angebote', id);
+  const grund = angebotEntfernbar(ctx(), a);
+  if (grund) throw new Error(grund);
+  return belegAendern('ANG', id, x => {
+    x.entfernt = spaeter(jetzt(), x.wiederhergestellt);
+    x.entferntGeraet = geraetName();
+    x.entferntStatus = x.nr ? L.angebotStatus(x) : 'Entwurf';
+  });
+}
+export async function angebotWiederherstellen(id) {
+  return belegAendern('ANG', id, x => { if (x.entfernt) x.wiederhergestellt = spaeter(jetzt(), x.entfernt); });
+}
+// Nur Entwürfe im Papierkorb: endgültig löschen (die Datenschicht verhindert das für festgeschriebene Angebote zusätzlich)
+export async function angebotEndgueltigLoeschen(id) {
+  const a = await DB.hole('angebote', id);
+  if (!a) return;
+  if (a.nr) throw new Error('Festgeschriebene Angebote werden nie endgültig gelöscht – sie bleiben im Papierkorb nachvollziehbar.');
+  if (!M.imPapierkorb(a)) throw new Error('Nur Entwürfe im Papierkorb können endgültig gelöscht werden.');
+  await DB.loesche('angebote', id);
+}
+/* Einzelne Angebote aus einem Backup bzw. Sicherungspunkt wiederherstellen, ohne den übrigen Datenbestand zu verändern.
+   • fehlt im aktuellen Stand → wird hinzugefügt (mit seinen PDF-Dateien aus dem Backup) und ist sichtbar
+   • vorhanden und im Papierkorb → wird wiederhergestellt
+   • festgeschriebener Inhalt wird nie überschrieben; ein abweichender Entwurf kommt als Kopie hinzu
+   Rückgabe: Liste { nr, ergebnis } */
+export async function angeboteAusStandWiederherstellen(angebote, dateien, quelle) {
+  const out = [];
+  for (const o of angebote) {
+    const cur = await DB.hole('angebote', o.id);
+    const t = jetzt();
+    if (!cur) {
+      const x = G.klon(o);
+      if (M.imPapierkorb(x)) x.wiederhergestellt = spaeter(t, x.entfernt);
+      x.geaendert = t;
+      const refs = [x.original, x.rekonstruktion].filter(Boolean).map(r => r.id);
+      for (const d of (dateien || []).filter(d => refs.includes(d.id))) await DB.dateiSpeichern(d);
+      const ae = [{ s: 'angebote', obj: x }];
+      if (x.nr) {
+        const reg = G.klon(ctx().nummern || { RE: {}, ANG: {} }); reg.ANG = reg.ANG || {}; reg.ANG[L.nrSchluessel(x.nr)] = x.nr;
+        ae.push({ meta: 'nummern', wert: reg });
+      }
+      await DB.schreiben(ae);
+      out.push({ nr: x.nr || 'Entwurf', ergebnis: 'hinzugefügt' });
+    } else if (M.imPapierkorb(cur)) {
+      await angebotWiederherstellen(cur.id);
+      out.push({ nr: cur.nr || 'Entwurf', ergebnis: 'aus dem Papierkorb wiederhergestellt' });
+    } else if (!cur.nr && !o.nr && !M.gleich(cur.positionen, o.positionen)) {
+      const x = G.klon(o); x.id = G.uid(); x.erstellt = t; x.geaendert = t;
+      for (const f of M.PAPIERKORB_FELDER) delete x[f];
+      delete x.festschreibenAngefordert; delete x.festschreibenFehler;
+      x.betreff = (x.betreff || 'Angebot') + ' (aus ' + (quelle || 'Backup') + ')';
+      await DB.speichere('angebote', x);
+      out.push({ nr: 'Entwurf', ergebnis: 'als Kopie hinzugefügt' });
+    } else out.push({ nr: cur.nr || 'Entwurf', ergebnis: 'bereits vorhanden – unverändert' });
+  }
+  return out;
 }
 
 /* ---------- Festschreiben ----------
@@ -131,12 +218,9 @@ export function pdfKontext() {
   const c = ctx();
   return { firma: c.einst.firma, logo: c.logoBytes && c.logo ? { w: c.logo.w, h: c.logo.h, bytes: c.logoBytes } : null };
 }
-export function pdfDatei(typ, b) {
-  const c = ctx();
-  const v = typ === 'RE' ? G.rechnungVoll(c, b) : G.angebotVoll(c, b);
-  const bytes = globalThis.PDF.erstellen(typ, v, pdfKontext());
-  return new File([bytes], globalThis.PDF.dateiname(typ, v), { type: 'application/pdf' });
-}
+// Festgeschriebene Belege: Original-PDF bzw. gesicherte Rekonstruktion aus dem Speicher, sonst Rekonstruktion; Entwürfe: neu erzeugt
+export const pdfDatei = (typ, b) => O.pdfDatei(typ, b, ctx(), pdfKontext(), Sync.dateiHolen);
+export const rekonstruktionenSichern = fortschritt => O.rekonstruktionenSichern((typ, id, f) => belegAendern(typ, id, f), fortschritt);
 export async function teilen(datei, titel) {
   if (navigator.canShare && /iPhone|iPad|Android/.test(navigator.userAgent) && navigator.canShare({ files: [datei] })) {
     try { await navigator.share({ files: [datei], title: titel }); return true; } catch (e) { if (e.name === 'AbortError') return false; }

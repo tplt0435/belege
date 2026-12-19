@@ -2,6 +2,8 @@
 // Schreibvorgang gespeichert (alles oder nichts, durability strict). Erst danach gilt sie als gespeichert.
 // Die Datenbank der bisherigen App („belege“) wird hier NIE geöffnet oder verändert – siehe uebernahme.js.
 
+import { papierkorbZusammen } from './merge.js';
+
 export const NAME = 'derletal';
 const VERSION = 1;
 export const DATEN = ['kunden', 'leistungen', 'angebote', 'rechnungen', 'vertraege'];   // Geschäftsdaten (werden abgeglichen)
@@ -47,7 +49,7 @@ export const req = r => new Promise((res, rej) => { r.onsuccess = () => res(r.re
 /* ---------- Schutz festgeschriebener Belege ----------
    Ein Beleg mit Nummer darf nie durch einen Entwurf oder einen Beleg mit anderer Nummer ersetzt werden
    und bleibt inhaltlich unverändert. Erlaubt sind nur Zahlungen, Status, Storno-Vermerk, Original-Dokument. */
-export const BELEG_ERLAUBT = new Set(['zahlungen', 'storniertDurch', 'status', 'geaendert', 'dateiId', 'dateiName', 'erinnerung', 'notizIntern', 'versendet']);
+export const BELEG_ERLAUBT = new Set(['zahlungen', 'storniertDurch', 'status', 'geaendert', 'dateiId', 'dateiName', 'erinnerung', 'notizIntern', 'versendet', 'entfernt', 'wiederhergestellt', 'entferntGeraet', 'entferntStatus', 'rekonstruktion']);
 const nrKey = nr => String(nr || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
 function pruefeBeleg(alt, neu, opt) {
   if (!alt || !alt.nr) return;
@@ -171,12 +173,18 @@ export const sicherungHinzufuegen = (rec, loeschen) => tx(['sicherungen'], 'read
 });
 
 // Ersetzt alle Geschäftsdaten durch einen Stand (Wiederherstellung). Das Nummernregister wird zusammengeführt (nie verkleinert).
+// Papierkorb-Markierungen des aktuellen Stands bleiben dabei erhalten (je Zeitstempel der jüngste Wert): ein älterer Stand holt
+// gelöschte Angebote nicht unbemerkt zurück – dafür gibt es den Papierkorb und die Einzelwiederherstellung.
 export async function allesErsetzen(d, opt = {}) {
   await tx([...DATEN, 'meta', 'dateien'], 'readwrite', async t => {
     for (const s of DATEN) {
       const st = t.objectStore(s);
+      const jetzt = s === 'angebote' ? new Map((await req(st.getAll())).map(o => [o.id, o])) : null;
       st.clear();
-      for (const o of Object.values(d[s] || {})) st.put(o);
+      for (const o of Object.values(d[s] || {})) {
+        if (jetzt && jetzt.has(o.id)) { const x = Object.assign({}, o); papierkorbZusammen(x, [jetzt.get(o.id), o], []); st.put(x); }
+        else st.put(o);
+      }
     }
     for (const x of (opt.dateien || [])) t.objectStore('dateien').put(x);
     const m = t.objectStore('meta');

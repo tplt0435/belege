@@ -3,24 +3,51 @@ import { html, Icon, useState, useEffect, useRef, useMemo, store, useStore, euro
 
 /* ================= App-Zustand der Oberfläche ================= */
 const THEME_KEY = 'derletal-design';
+const MATERIAL_KEY = 'derletal-material';   // 'glas' (Standard) | 'deckend' – gilt nur für dieses Gerät
 export const app = store({
   theme: (() => { try { return localStorage.getItem(THEME_KEY) || 'system'; } catch (e) { return 'system'; } })(),
+  material: (() => { try { return localStorage.getItem(MATERIAL_KEY) === 'deckend' ? 'deckend' : 'glas'; } catch (e) { return 'glas'; } })(),
   toasts: [], dialog: null, palette: false,
   speichern: { text: '', art: '' },   // Anzeige „Gespeichert …“
 });
 export function wendeThemeAn(t) {
   const dunkel = t === 'dunkel' || (t === 'system' && matchMedia('(prefers-color-scheme: dark)').matches);
   document.documentElement.dataset.theme = dunkel ? 'dark' : 'light';
-  document.querySelector('meta[name="theme-color"]')?.setAttribute('content', dunkel ? '#0D1015' : '#F6F7F9');
+  document.querySelector('meta[name="theme-color"]')?.setAttribute('content', dunkel ? '#060A10' : '#EAF0F6');
 }
-export function setzeTheme(t) { try { localStorage.setItem(THEME_KEY, t); } catch (e) { /* privat */ } app.set({ theme: t }); wendeThemeAn(t); }
+// Ausblenden: kurze Dauer je nach Fläche (Blatt auf dem Handy fährt etwas länger hinaus), bei „Bewegung reduzieren“ nur kurz
+const ruhig = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
+const ausDauer = blatt => (ruhig() ? 110 : blatt && matchMedia('(max-width: 767px)').matches ? 270 : 170);
+// Hell ↔ Dunkel weich überblenden (nur beim bewussten Umschalten, nicht beim Start)
+function weichUmschalten(f) {
+  const r = document.documentElement;
+  if (ruhig()) { f(); return; }
+  r.classList.add('thema-wechsel'); f();
+  clearTimeout(weichUmschalten.t); weichUmschalten.t = setTimeout(() => r.classList.remove('thema-wechsel'), 260);
+}
+export function setzeTheme(t) { try { localStorage.setItem(THEME_KEY, t); } catch (e) { /* privat */ } app.set({ theme: t }); weichUmschalten(() => wendeThemeAn(t)); }
+export function wendeMaterialAn(m) { if (m === 'deckend') document.documentElement.dataset.material = 'deckend'; else delete document.documentElement.dataset.material; }
+export function setzeMaterial(m) { m = m === 'deckend' ? 'deckend' : 'glas'; try { localStorage.setItem(MATERIAL_KEY, m); } catch (e) { /* privat */ } app.set({ material: m }); wendeMaterialAn(m); }
 matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => wendeThemeAn(app.get().theme));
 
 let toastId = 0;
+// Haptik: kurze Rückmeldung nur bei bedeutsamen Momenten und nur, wo der Browser sie anbietet (Android/Chrome).
+// iOS-Safari bietet Web-Apps keine Vibration – dort bleibt es still. Bei „Bewegung reduzieren“: aus.
+const HAPTIK = { leicht: 8, auswahl: 6, erfolg: [10, 40, 14], warnung: [18, 50, 18] };
+export function haptik(art = 'leicht') {
+  if (typeof navigator.vibrate !== 'function' || ruhig()) return;
+  try { navigator.vibrate(HAPTIK[art] || 8); } catch (e) { /* nicht verfügbar */ }
+}
 export function toast(text, opt = {}) {
   const id = ++toastId;
+  if (opt.ton === 'erfolg') haptik('erfolg'); else if (opt.ton === 'fehler') haptik('warnung');
   app.set(z => ({ toasts: [...z.toasts.slice(-2), { id, text, ...opt }] }));
-  setTimeout(() => app.set(z => ({ toasts: z.toasts.filter(t => t.id !== id) })), opt.dauer || (opt.ton === 'fehler' ? 7000 : 4200));
+  setTimeout(() => toastWeg(id), opt.dauer || (opt.ton === 'fehler' ? 7000 : 4200));
+}
+// Meldung verschwindet auf ihrem Weg nach unten (gleicher Pfad wie beim Erscheinen)
+function toastWeg(id) {
+  app.set(z => ({ toasts: z.toasts.map(t => (t.id === id ? { ...t, zu: true } : t)) }));
+  setTimeout(() => app.set(z => ({ toasts: z.toasts.filter(t => t.id !== id) })), ausDauer(false));
 }
 export const fehlerToast = (e, vorne) => toast((vorne ? vorne + ': ' : '') + (e && e.message ? e.message : String(e)), { ton: 'fehler', icon: 'circle-alert' });
 
@@ -30,11 +57,18 @@ let dialogAufloesen = null;
 export function dialog(d) {
   if (dialogAufloesen) dialogAufloesen(null);
   return new Promise(res => {
-    dialogAufloesen = v => { dialogAufloesen = null; app.set({ dialog: null }); res(v); };
-    app.set({ dialog: { ...d, schluessel: Math.random() } });
+    const schluessel = Math.random();
+    dialogAufloesen = v => { dialogAufloesen = null; dialogZu(schluessel); res(v); };
+    app.set({ dialog: { ...d, schluessel } });
   });
 }
-export const schliesseDialog = v => { if (dialogAufloesen) dialogAufloesen(v === undefined ? null : v); else app.set({ dialog: null }); };
+// Schließen: Ergebnis sofort zurückgeben, die Fläche fährt den Weg zurück, auf dem sie kam (Blatt nach unten), dann entfernen
+function dialogZu(schluessel) {
+  const d = app.get().dialog; if (!d || d.schluessel !== schluessel) return;
+  app.set({ dialog: { ...d, zu: true } });
+  setTimeout(() => { const j = app.get().dialog; if (j && j.schluessel === schluessel) app.set({ dialog: null }); }, ausDauer(true));
+}
+export const schliesseDialog = v => { if (dialogAufloesen) dialogAufloesen(v === undefined ? null : v); else { const d = app.get().dialog; if (d) dialogZu(d.schluessel); } };
 export function bestaetigen(titel, text, opt = {}) {
   return dialog({
     titel, untertitel: opt.untertitel,
@@ -54,7 +88,7 @@ export function DialogRahmen() {
   useEffect(() => {
     if (!d) return;
     setWerte(d.start || {});
-    const k = e => e.key === 'Escape' && schliesseDialog(null);
+    const k = e => e.key === 'Escape' && !app.get().dialog?.zu && schliesseDialog(null);
     document.addEventListener('keydown', k);
     setTimeout(() => ref.current?.querySelector('input:not([type=checkbox]), select, textarea')?.focus(), 40);
     return () => document.removeEventListener('keydown', k);
@@ -62,7 +96,7 @@ export function DialogRahmen() {
   if (!d) return null;
   const setze = t => setWerte(w => ({ ...w, ...t }));
   const knoepfe = d.knoepfe || [{ text: 'Schließen', wert: null }];
-  return html`<div class="overlay" onPointerDown=${e => e.target === e.currentTarget && !d.modal && schliesseDialog(null)}>
+  return html`<div class=${'overlay' + (d.zu ? ' zu' : '')} aria-hidden=${d.zu ? 'true' : undefined} onPointerDown=${e => e.target === e.currentTarget && !d.modal && !d.zu && schliesseDialog(null)}>
     <div class=${'dialog' + (d.breit ? ' breit' : '')} role="dialog" aria-modal="true" aria-labelledby="dlg-titel" ref=${ref}>
       <div class="griff"></div>
       <div class="dialog-kopf"><div class="grow"><h2 id="dlg-titel">${d.titel}</h2>${d.untertitel && html`<p class="small muted" style="margin-top:4px">${d.untertitel}</p>`}</div>
@@ -91,8 +125,25 @@ export function Leer({ icon = 'info', titel, text, aktion }) {
   return html`<div class="leer"><span class="icon-kreis"><${Icon} n=${icon} cls="gross" /></span>
     <div class="semibold" style="color:var(--text)">${titel}</div>${text && html`<div class="small">${text}</div>`}${aktion}</div>`;
 }
+// Segment: eine Glas-Kapsel wandert zur gewählten Option (wie der iOS-Segmentschalter). Ohne Messung (z. B. beim
+// ersten Zeichnen) bleibt die Markierung am Knopf selbst – die Kapsel ist reine Verfeinerung.
 export function Segment({ werte, wert, onChange, label }) {
-  return html`<div class="segment" role="group" aria-label=${label}>
+  const ref = useRef(); const kapsel = useRef();
+  useEffect(() => {
+    const el = ref.current, k = kapsel.current; if (!el || !k) return;
+    const setzen = () => {
+      const b = el.querySelector('button[aria-pressed="true"]');
+      if (!b || !b.offsetWidth) { el.classList.remove('mit-anzeiger'); return; }
+      k.style.width = b.offsetWidth + 'px'; k.style.transform = `translateX(${b.offsetLeft}px)`;
+      el.classList.add('mit-anzeiger');
+      if (!el.classList.contains('bereit')) requestAnimationFrame(() => el.classList.add('bereit'));
+    };
+    setzen();
+    const ro = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(setzen) : null; ro && ro.observe(el);
+    return () => ro && ro.disconnect();
+  }, [wert, werte.length]);
+  return html`<div class="segment" role="group" aria-label=${label} ref=${ref}>
+    <span class="segment-anzeiger" aria-hidden="true" ref=${kapsel}></span>
     ${werte.map(([k, t, n]) => html`<button type="button" aria-pressed=${wert === k} onClick=${() => onChange(k)}>${t}${n != null && n !== '' && html`<span class="zaehler">${n}</span>`}</button>`)}
   </div>`;
 }
@@ -191,32 +242,41 @@ export function useAutoSpeichern(wert, { speichern, pruefen, verzoegerung = 600,
 
 /* ================= Menü ================= */
 export function Menue({ knopf, children, ausrichtung = 'rechts unten' }) {
-  const [auf, setAuf] = useState(false); const ref = useRef();
+  const [auf, setAufRoh] = useState(false); const [zu, setZu] = useState(false); const ref = useRef(); const t = useRef();
+  // Schließen schrumpft das Menü zu seinem Knopf zurück; erneutes Öffnen währenddessen fängt es ab (unterbrechbar)
+  const setAuf = v => {
+    clearTimeout(t.current);
+    if (v) { setZu(false); setAufRoh(true); return; }
+    setZu(true); t.current = setTimeout(() => { setAufRoh(false); setZu(false); }, ruhig() ? 100 : 120);
+  };
+  useEffect(() => () => clearTimeout(t.current), []);
   useEffect(() => {
-    if (!auf) return;
+    if (!auf || zu) return;
     const f = e => { if (!ref.current?.contains(e.target)) setAuf(false); };
     const k = e => e.key === 'Escape' && setAuf(false);
     document.addEventListener('pointerdown', f); document.addEventListener('keydown', k);
     return () => { document.removeEventListener('pointerdown', f); document.removeEventListener('keydown', k); };
-  }, [auf]);
+  }, [auf, zu]);
   // Lage beim Öffnen (vor dem Zeichnen) an den sichtbaren Bereich anpassen: nach links bzw. oben aufklappen, wenn der Platz fehlt
   const einpassen = el => { if (el && !el.dataset.eingepasst) { el.dataset.eingepasst = '1'; menueEinpassen(el, el.parentElement); } };
   return html`<div class="menue-anker" ref=${ref}>
-    ${knopf({ auf, umschalten: () => setAuf(!auf) })}
-    ${auf && html`<div class=${'menue ' + ausrichtung} role="menu" ref=${einpassen} onClick=${() => setAuf(false)}>${children}</div>`}
+    ${knopf({ auf: auf && !zu, umschalten: () => setAuf(!auf || zu) })}
+    ${auf && html`<div class=${'menue ' + ausrichtung + (zu ? ' zu' : '')} role="menu" ref=${einpassen} onClick=${() => setAuf(false)}>${children}</div>`}
   </div>`;
 }
-// Sichtbarer Bereich: der Inhaltsbereich (ohne Kopf- und Tab-Leiste), sonst das Fenster
+// Sichtbarer Bereich: der Inhaltsbereich (ohne Kopfleiste), unten begrenzt durch die schwebende Navigation, sonst das Fenster
 function sichtbereich() {
   const r = { links: 0, oben: 0, rechts: document.documentElement.clientWidth, unten: window.innerHeight };
   const inh = document.getElementById('inhalt');
   if (inh) { const b = inh.getBoundingClientRect(); r.oben = Math.max(r.oben, b.top); r.unten = Math.min(r.unten, b.bottom); }
+  const tab = document.querySelector('.tabbar');   // mobil: liegt über dem unteren Ende von #inhalt
+  if (tab) { const t = tab.getBoundingClientRect(); if (t.height > 0) r.unten = Math.min(r.unten, t.top); }
   return r;
 }
 export function menueEinpassen(m, anker) {
   const rand = parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--s-2')) || 8;
   const v = sichtbereich(); const a = anker.getBoundingClientRect();
-  m.style.maxWidth = (v.rechts - v.links - 2 * rand) + 'px';
+  m.style.maxWidth = (v.rechts - v.links - 2 * rand) + 'px'; m.style.maxHeight = ''; m.style.overflowY = '';
   const w = m.offsetWidth, h = m.offsetHeight;
   // waagerecht: bevorzugt bündig zur rechten (bzw. linken) Ankerkante, dann in den sichtbaren Bereich schieben
   let links = m.classList.contains('rechts') ? a.right - w : a.left;
@@ -225,16 +285,21 @@ export function menueEinpassen(m, anker) {
   // senkrecht: unten aufklappen, wenn Platz ist – sonst oben (oder umgekehrt)
   const abstand = parseFloat(getComputedStyle(m).getPropertyValue('--menue-abstand')) || 6;
   const passtUnten = a.bottom + abstand + h <= v.unten - rand, passtOben = a.top - abstand - h >= v.oben + rand;
-  const oben = m.classList.contains('oben') ? (passtOben || !passtUnten) : (!passtUnten && passtOben);
+  const platzUnten = v.unten - rand - a.bottom - abstand, platzOben = a.top - abstand - v.oben - rand;
+  let oben = m.classList.contains('oben') ? (passtOben || !passtUnten) : (!passtUnten && passtOben);
+  // passt weder oben noch unten (sehr kleine Geräte, lange Menüs): größere Seite nehmen und dort scrollbar begrenzen
+  if (!passtOben && !passtUnten) { oben = platzOben > platzUnten; m.style.maxHeight = Math.max(120, oben ? platzOben : platzUnten) + 'px'; m.style.overflowY = 'auto'; }
   m.classList.toggle('oben', oben); m.classList.toggle('unten', !oben);
+  // Aufklapp-Ursprung = Mitte des Auslösers (Menü wächst sichtbar aus seinem Knopf)
+  m.style.transformOrigin = Math.round(a.left + a.width / 2 - links) + 'px ' + (oben ? '100%' : '0');
 }
 
 /* ================= Toasts ================= */
 export function Toasts() {
   const { toasts } = useStore(app);
   return html`<div class="toasts" role="status" aria-live="polite">${toasts.map(t => html`
-    <div class=${'toast' + (t.ton ? ' ' + t.ton : '')} key=${t.id}><${Icon} n=${t.icon || (t.ton === 'fehler' ? 'circle-alert' : 'circle-check')} /><span class="grow">${t.text}</span>
-      ${t.aktion && html`<button class="btn sm" onClick=${() => { t.aktion.f(); app.set(z => ({ toasts: z.toasts.filter(x => x.id !== t.id) })); }}>${t.aktion.text}</button>`}</div>`)}</div>`;
+    <div class=${'toast' + (t.ton ? ' ' + t.ton : '') + (t.zu ? ' zu' : '')} key=${t.id}><${Icon} n=${t.icon || (t.ton === 'fehler' ? 'circle-alert' : 'circle-check')} /><span class="grow">${t.text}</span>
+      ${t.aktion && !t.zu && html`<button class="btn sm" onClick=${() => { t.aktion.f(); toastWeg(t.id); }}>${t.aktion.text}</button>`}</div>`)}</div>`;
 }
 
 /* ================= Befehlspalette (Strg+K) ================= */

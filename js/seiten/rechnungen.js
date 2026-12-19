@@ -6,7 +6,7 @@ import * as G from '../geschaeft.js';
 import * as A from '../aktionen.js';
 import * as DB from '../speicher.js';
 import { BelegEditor } from './beleg.js';
-import { Papier, BelegListe, sortiereBelege } from './teile.js';
+import { Papier, BelegListe, sortiereBelege, pdfMachen, PdfFassung } from './teile.js';
 import { neu } from '../neu.js';
 
 const L = globalThis.Logik;
@@ -90,7 +90,7 @@ function RechnungDetail({ r, c }) {
   const v = G.rechnungVoll(c, r);
   const [tab, setTab] = useState('beleg');
   const darfZurueck = G.darfZuruecknehmen(c, r);
-  const datei = () => A.pdfDatei('RE', r);
+  const pdf = was => pdfMachen('RE', r, was);
   const vertrag = r.vertragId && c.vertraege.find(x => x.id === r.vertragId);
   const stornoBeleg = r.storniertDurch && c.rechnungen.find(x => x.nr === r.storniertDurch);
   const original = storno && c.rechnungen.find(x => x.nr === r.stornoVon);
@@ -126,13 +126,14 @@ function RechnungDetail({ r, c }) {
       <div class="grow">
         <div class="row wrap"><h1 class="detail-titel num">${r.nr}</h1><${StatusBadge} s=${i.status} />${r.historisch && html`<${Badge} ton="neutral" ohnePunkt>importiert<//>`}</div>
         <div class="small muted">${i.kunde.name}${r.objekt ? ' · ' + r.objekt : ''} · ${datum(r.datum)}${storno ? html` · Storno zu ${original ? html`<a href=${'#/rechnungen/' + original.id}>${r.stornoVon}</a>` : r.stornoVon}` : ''}</div>
+        ${!r.historisch && html`<${PdfFassung} b=${r} />`}
       </div>
       <div class="aktionen row">
-        ${!r.historisch && html`<button class="btn" onClick=${() => A.teilen(datei(), r.nr)}><${Icon} n="share-2" /><span class="nur-desktop">PDF</span></button>`}
+        ${!r.historisch && html`<button class="btn" onClick=${() => pdf('teilen')}><${Icon} n="share-2" /><span class="nur-desktop">PDF</span></button>`}
         ${r.historisch && r.dateiId && html`<button class="btn" onClick=${() => originalOeffnen(r, true)}><${Icon} n="file-text" /><span class="nur-desktop">Original</span></button>`}
         ${!storno && !r.storniertDurch && i.offen > 0 && html`<button class="btn primary" onClick=${() => zahlungDialog(r, c)}><${Icon} n="hand-coins" />Zahlung</button>`}
         <${Menue} knopf=${({ umschalten }) => html`<button class="btn icon-only" aria-label="Weitere Aktionen" onClick=${umschalten}><${Icon} n="ellipsis" /></button>`}>
-          ${!r.historisch && html`<button onClick=${() => A.oeffnen(datei())}><${Icon} n="eye" />PDF ansehen / drucken</button><button onClick=${() => A.herunterladen(datei())}><${Icon} n="download" />PDF herunterladen</button>`}
+          ${!r.historisch && html`<button onClick=${() => pdf('oeffnen')}><${Icon} n="eye" />PDF ansehen / drucken</button><button onClick=${() => pdf('herunterladen')}><${Icon} n="download" />PDF herunterladen</button>`}
           ${r.historisch && r.dateiId && html`<button onClick=${() => originalOeffnen(r, false)}><${Icon} n="share-2" />Original-Dokument teilen</button>`}
           <button onClick=${() => A.versendetSetzen('RE', r.id, r.versendet ? null : new Date().toISOString()).catch(fehlerToast)}><${Icon} n="send" />${r.versendet ? 'Markierung „versendet“ entfernen' : 'Als versendet markieren'}</button>
           ${!storno && html`<hr /><button onClick=${folge}><${Icon} n="calendar-clock" />Kopie für Folgemonat</button><button onClick=${kopie}><${Icon} n="copy" />Als Vorlage kopieren</button>`}

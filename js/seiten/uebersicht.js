@@ -1,6 +1,6 @@
 // Übersicht: Kennzahlen, Aufgaben, Rechnungsvolumen, Kleinunternehmerregelung
 import { html, Icon, useState, useStore, geheZu, euro, euro0, datum, datumKurz, monat, monatLang, tageZwischen } from '../kern.js';
-import { Kennzahl, Saeulen, Segment, Badge, StatusBadge, Hinweis, toast, fehlerToast, app } from '../ui.js';
+import { Saeulen, Segment, Badge, StatusBadge, Hinweis, toast, fehlerToast, app } from '../ui.js';
 import { useDaten } from '../zustand.js';
 import * as G from '../geschaeft.js';
 import * as A from '../aktionen.js';
@@ -57,15 +57,30 @@ export function Uebersicht() {
     titel=${`Angebot ${a.nr} ${tage < 0 ? 'abgelaufen' : tage === 0 ? 'läuft heute ab' : 'läuft in ' + tage + ' Tag' + (tage > 1 ? 'en' : '') + ' ab'}`} text=${(a.kunde || {}).name || ''} wert=${G.angInfo(c, a).hauptText} />`);
 
   return html`<div class="seite">
-    <header class="begruessung">
-      <p class="begruessung-datum">${WT[d.getDay()]}, ${d.getDate()}. ${monatLang(d.getMonth())} ${d.getFullYear()}</p>
-      <h1 class="begruessung-text">${gruss}${name && html`, <span class="begruessung-name">${name}</span>`}</h1>
-    </header>
-
-    <div class="direkt" role="group" aria-label="Neu erstellen">
-      <button class="direkt-aktion primaer" onClick=${() => neu('RE')}><span class="direkt-icon"><${Icon} n="receipt-euro" /></span><span class="direkt-text"><b>Neue Rechnung</b><span>Entwurf anlegen</span></span><${Icon} n="chevron-right" cls="klein direkt-pfeil" /></button>
-      <button class="direkt-aktion" onClick=${() => neu('ANG')}><span class="direkt-icon"><${Icon} n="file-pen-line" /></span><span class="direkt-text"><b>Neues Angebot</b><span>Entwurf anlegen</span></span><${Icon} n="chevron-right" cls="klein direkt-pfeil" /></button>
-    </div>
+    <section class="hero" aria-label="Überblick">
+      <header class="begruessung">
+        <p class="begruessung-datum">${WT[d.getDay()]}, ${d.getDate()}. ${monatLang(d.getMonth())} ${d.getFullYear()}</p>
+        <h1 class="begruessung-text">${gruss}${name && html`, <span class="begruessung-name">${name}</span>`}</h1>
+      </header>
+      <div class="hero-inhalt">
+        <button class="hero-wert" onClick=${() => { app.set({ rechnungFilter: 'offen' }); geheZu('rechnungen'); }} aria-label=${'Offene Forderungen ' + euro0(kz.offenSumme) + ' – Rechnungen anzeigen'}>
+          <span class="label">Offene Forderungen</span>
+          <span class="zahl">${euro0(kz.offenSumme)}</span>
+          <span class="fuss">${kz.offen.length} Rechnung${kz.offen.length === 1 ? '' : 'en'}${kz.ueber.length ? html` · <b>${euro0(kz.ueberSumme)} überfällig</b>` : ' · nichts überfällig'}</span>
+        </button>
+        <div class="hero-kennzahlen">
+          <button class="hero-kz" onClick=${() => { app.set({ rechnungFilter: 'ueberfaellig' }); geheZu('rechnungen'); }}>
+            <span class="label"><${Icon} n="triangle-alert" />Überfällig</span><span class=${'wert' + (kz.ueber.length ? ' fehler' : '')}>${kz.ueber.length}</span>
+            <span class="fuss">${kz.ueber.length ? 'älteste ' + Math.max(...kz.ueber.map(x => tageZwischen(x.faellig, heute))) + ' Tage' : 'keine'}</span></button>
+          <div class="hero-kz"><span class="label"><${Icon} n="hand-coins" />Eingang ${monat(d.getMonth())}</span><span class="wert">${euro0(kz.einMonat)}</span><span class="fuss">${'Jahr ' + kz.j + ': ' + euro0(kz.einJahr)}</span></div>
+          <button class="hero-kz" onClick=${() => geheZu('vertraege')}><span class="label"><${Icon} n="repeat" />Verträge</span><span class="wert">${euro0(kz.vertraegeMonat)}</span><span class="fuss">${kz.vertraegeAktiv} aktiv · je Monat</span></button>
+        </div>
+      </div>
+      <div class="direkt" role="group" aria-label="Neu erstellen">
+        <button class="direkt-aktion primaer" aria-label="Neue Rechnung" onClick=${() => neu('RE')}><span class="direkt-icon"><${Icon} n="plus" /></span><span class="direkt-text"><b><span class="direkt-wort">Neue </span>Rechnung</b><span>Entwurf anlegen</span></span><${Icon} n="chevron-right" cls="klein direkt-pfeil" /></button>
+        <button class="direkt-aktion" aria-label="Neues Angebot" onClick=${() => neu('ANG')}><span class="direkt-icon"><${Icon} n="file-pen-line" /></span><span class="direkt-text"><b><span class="direkt-wort">Neues </span>Angebot</b><span>Entwurf anlegen</span></span><${Icon} n="chevron-right" cls="klein direkt-pfeil" /></button>
+      </div>
+    </section>
 
     <div class="stack eng" style="margin-bottom:var(--s-5)">
       ${!c.eingerichtet && html`<${Hinweis} ton="warn"><b>Unternehmensdaten fehlen.</b> Vor dem ersten Festschreiben bitte Name, Anschrift, Steuernummer und Bankverbindung eintragen. <a href="#/einstellungen">Zu den Einstellungen</a><//>`}
@@ -73,14 +88,6 @@ export function Uebersicht() {
       ${vorgemerkt.length > 0 && html`<${Hinweis} ton="info" icon="hourglass"><b>${vorgemerkt.length} Beleg${vorgemerkt.length > 1 ? 'e' : ''} zum Festschreiben vorgemerkt.</b> Die Nummer wird beim nächsten Abgleich (sobald online) automatisch vergeben.<//>`}
       ${fehlerFest.map(b => html`<${Hinweis} ton="fehler" key=${b.id}><b>Festschreiben nicht möglich:</b> ${b.festschreibenFehler} <a href=${'#/' + (b.art ? 'rechnungen/' : 'angebote/') + b.id}>Beleg öffnen</a><//>`)}
       ${s.eingerichtet && s.zustand === 'fehler' && html`<${Hinweis} ton="fehler" icon="cloud-off"><b>Abgleich gestört:</b> ${s.fehler} – alle Änderungen bleiben auf diesem Gerät gespeichert. <a href="#/sync">Details</a><//>`}
-    </div>
-
-    <div class="kpi-raster">
-      <${Kennzahl} label="Offene Forderungen" icon="receipt-euro" wert=${euro0(kz.offenSumme)} fuss=${kz.offen.length + ' Rechnung' + (kz.offen.length === 1 ? '' : 'en')} onClick=${() => { app.set({ rechnungFilter: 'offen' }); geheZu('rechnungen'); }} />
-      <${Kennzahl} label="Überfällig" icon="triangle-alert" wert=${euro0(kz.ueberSumme)} ton=${kz.ueber.length ? 'fehler' : null}
-        fuss=${kz.ueber.length ? `${kz.ueber.length} Rechnung${kz.ueber.length > 1 ? 'en' : ''} · älteste ${Math.max(...kz.ueber.map(x => tageZwischen(x.faellig, heute)))} Tage` : 'keine'} onClick=${() => { app.set({ rechnungFilter: 'ueberfaellig' }); geheZu('rechnungen'); }} />
-      <${Kennzahl} label=${'Zahlungseingang ' + monatLang(d.getMonth())} icon="hand-coins" wert=${euro0(kz.einMonat)} fuss=${'im Jahr ' + kz.j + ': ' + euro0(kz.einJahr)} />
-      <${Kennzahl} label="Verträge" icon="repeat" wert=${euro0(kz.vertraegeMonat)} fuss=${kz.vertraegeAktiv + ' aktiv · Monatswert'} onClick=${() => geheZu('vertraege')} />
     </div>
 
     <div class="dash-raster">

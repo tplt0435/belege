@@ -40,7 +40,7 @@ export function KundenListe() {
       <div class="tabelle-wrap nur-desktop"><table class="tabelle">
         <thead><tr><th>Kunde</th><th>Art</th><th>Ort</th><th class="rechts">Objekte</th><th class="rechts">Umsatz ${L.jahr(L.heute())}</th><th class="rechts">Offen</th><th>Status</th></tr></thead>
         <tbody>${zeilen.map(({ k, umsatzJahr, offen, ueber }) => html`<tr class="klickbar" key=${k.id} onClick=${() => geheZu('kunden/' + k.id)}>
-          <td><div class="row gap-3"><span class=${klassen('avatar', k.aktiv === false && 'inaktiv')}>${initialen(k.name)}</span><div class="truncate"><div class="primaer truncate">${k.name || html`<span class="muted">(ohne Namen)</span>`}</div><div class="sekundaer">${k.nr}</div></div></div></td>
+          <td class="spalte-text"><div class="row gap-3"><span class=${klassen('avatar', k.aktiv === false && 'inaktiv')}>${initialen(k.name)}</span><div class="truncate"><div class="primaer truncate">${k.name || html`<span class="muted">(ohne Namen)</span>`}</div><div class="sekundaer">${k.nr}</div></div></div></td>
           <td class="muted">${k.art}</td><td class="muted">${k.ort}</td><td class="rechts num">${(k.objekte || []).length}</td><td class="rechts num">${euro0(umsatzJahr)}</td>
           <td class="rechts num">${offen > 0 ? html`<span style=${ueber ? 'color:var(--fehler)' : ''} class="medium">${euro(offen)}</span>` : html`<span class="subtle">–</span>`}</td>
           <td>${k.aktiv === false ? html`<${Badge} ton="neutral">Inaktiv<//>` : ueber ? html`<${Badge} ton="fehler">Überfällig<//>` : html`<${Badge} ton="ok">Aktiv<//>`}</td></tr>`)}</tbody></table></div>

@@ -2,9 +2,9 @@
 <html lang="de" data-theme="light">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; font-src 'self'; script-src 'self'; worker-src 'self' blob:; connect-src 'self' https://api.github.com; object-src 'none'; frame-src blob:; base-uri 'self'; form-action 'none'">
-<meta name="theme-color" content="#F6F7F9">
+<meta name="theme-color" content="#EAF0F6">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
@@ -13,9 +13,13 @@
 <meta name="robots" content="noindex, nofollow">
 <title>Derletal</title>
 <link rel="manifest" href="derletal.webmanifest">
-<link rel="apple-touch-icon" sizes="180x180" href="icons/derletal-apple-touch-180.png">
-<link rel="icon" type="image/png" sizes="32x32" href="icons/derletal-favicon-32.png">
-<link rel="icon" type="image/png" sizes="192x192" href="icons/derletal-icon-192.png">
+<!-- App-Symbol: deckend und randlos (iOS füllt transparente Symbole sonst weiß). iOS übernimmt das Symbol einmalig beim
+     „Zum Home-Bildschirm“; die dunkle Variante wird nur von Systemen berücksichtigt, die „media“ hier auswerten (nicht dokumentiert). -->
+<link rel="apple-touch-icon" sizes="180x180" href="icons/app-hell-180.png">
+<link rel="apple-touch-icon" sizes="180x180" href="icons/app-dunkel-180.png" media="(prefers-color-scheme: dark)">
+<link rel="icon" type="image/png" sizes="32x32" href="icons/app-hell-32.png" media="(prefers-color-scheme: light)">
+<link rel="icon" type="image/png" sizes="32x32" href="icons/app-dunkel-32.png" media="(prefers-color-scheme: dark)">
+<link rel="icon" type="image/png" sizes="192x192" href="icons/app-hell-192.png">
 <link rel="preload" href="vendor/inter-5.3.2/inter-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="css/tokens.css">
 <link rel="stylesheet" href="css/basis.css">
@@ -23,16 +27,20 @@
 <link rel="stylesheet" href="css/layout.css">
 <link rel="stylesheet" href="css/seiten.css">
 <link rel="stylesheet" href="css/app.css">
+<link rel="stylesheet" href="css/glas.css">
+<link rel="stylesheet" href="css/klarglas.css">
 <script src="js/start/design.js"></script>
 <script src="lib/logic.js"></script>
+<script src="vendor/qrcode-generator-1.4.4/qrcode.js"></script>
+<script src="lib/epc.js"></script>
 <script src="lib/pdf.js"></script>
 <script src="lib/pdftext.js"></script>
 <script src="lib/scanner.js"></script>
 <script type="module" src="js/main.js"></script>
 </head>
 <body>
-<div id="startbild" class="startbild" aria-hidden="true"><img src="icons/logo-start.png" alt=""></div>
-<div id="app"><div class="laden-voll"><img src="icons/logo-start.png" alt="Derletal"></div></div>
+<div id="startbild" class="startbild" aria-hidden="true"><img class="logo-hell" src="assets/logo-hell.png" alt=""><img class="logo-dunkel" src="assets/logo-dunkel.png" alt=""></div>
+<div id="app"><div class="laden-voll"><img class="logo-hell" src="assets/logo-hell.png" alt="Derletal"><img class="logo-dunkel" src="assets/logo-dunkel.png" alt=""></div></div>
 <noscript>Bitte JavaScript aktivieren.</noscript>
 </body>
 </html>

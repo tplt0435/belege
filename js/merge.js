@@ -12,7 +12,7 @@
 //    und werden durch den Abgleich nie gelöscht.
 
 export const DATEN = ['kunden', 'leistungen', 'angebote', 'rechnungen', 'vertraege'];
-const BELEG_ERLAUBT = new Set(['zahlungen', 'storniertDurch', 'status', 'geaendert', 'dateiId', 'dateiName', 'erinnerung', 'notizIntern', 'versendet']);
+const BELEG_ERLAUBT = new Set(['zahlungen', 'storniertDurch', 'status', 'geaendert', 'dateiId', 'dateiName', 'erinnerung', 'notizIntern', 'versendet', 'entfernt', 'wiederhergestellt', 'entferntGeraet', 'entferntStatus', 'rekonstruktion']);
 
 export function gleich(a, b) {
   if (a === b) return true;
@@ -106,8 +106,32 @@ export function datensatz3(store, basis, lokal, fern, konflikte) {
       if (fern && fern.nr && lokal && lokal.nr && fern.nr !== lokal.nr) k.push({ pfad: ['nr'], art: 'nummer', lokal: klon(lokal), fern: klon(fern), basis: klon(basis) });
     }
   }
+  if (store === 'angebote' && erg) papierkorbZusammen(erg, [basis, lokal, fern], k);
   for (const x of k) konflikte.push(Object.assign({ store }, x));
   return erg;
+}
+
+/* Papierkorb (Angebote): zwei Zeitstempel „entfernt“ und „wiederhergestellt“. Je Zeitstempel gilt immer der jüngste vorhandene
+   Wert aus Basis, eigenem und zentralem Stand – ein fehlender Wert (älterer Datenstand, älteres Backup, Statusänderung auf einem
+   anderen Gerät) kann eine Markierung nie entfernen. Im Papierkorb liegt ein Angebot, wenn „entfernt“ jünger ist als
+   „wiederhergestellt“. Gerät und Status der Löschung gehören zur jüngsten Löschung. */
+export const PAPIERKORB_FELDER = ['entfernt', 'wiederhergestellt', 'entferntGeraet', 'entferntStatus'];
+export const imPapierkorb = b => !!(b && b.entfernt && (!b.wiederhergestellt || b.entfernt > b.wiederhergestellt));
+export function papierkorbZusammen(erg, fassungen, k) {
+  const max = f => fassungen.filter(Boolean).map(x => x[f]).filter(Boolean).sort().pop();
+  const e = max('entfernt'), w = max('wiederhergestellt');
+  if (e) {
+    erg.entfernt = e;
+    const von = fassungen.find(x => x && x.entfernt === e);
+    for (const f of ['entferntGeraet', 'entferntStatus']) { if (von && von[f] !== undefined) erg[f] = von[f]; }
+  }
+  if (w) erg.wiederhergestellt = w;
+  for (let i = k.length - 1; i >= 0; i--) if (k[i].pfad && PAPIERKORB_FELDER.includes(k[i].pfad[0])) k.splice(i, 1);
+  // auf einer Seite gelöscht, auf der anderen gleichzeitig wiederhergestellt → das Spätere gilt; Hinweis unter „Abweichungen“
+  const [b, l, f] = [0, 1, 2].map(i => fassungen[i] || {});
+  const neu = (x, feld) => (x[feld] || '') !== (b[feld] || '');
+  if ((neu(l, 'entfernt') && neu(f, 'wiederhergestellt')) || (neu(f, 'entfernt') && neu(l, 'wiederhergestellt')))
+    k.push({ pfad: ['entfernt'], art: 'papierkorb', lokal: klon(fassungen[1]), fern: klon(fassungen[2]), basis: klon(fassungen[0]) });
 }
 
 // Gesamtstand zusammenführen. Rückgabe { stand, konflikte }

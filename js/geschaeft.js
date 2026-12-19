@@ -105,14 +105,20 @@ export function reInfo(c, r) {
   const status = r.festschreibenAngefordert && !r.nr ? 'Vorgemerkt' : L.rechnungStatus(v, s.gesamt);
   return { s, gesamt: s.gesamt, status, offen: L.offen(v, s.gesamt), bezahlt: L.bezahlt(r), faellig: v.faellig, kunde: r.nr ? r.kunde : kundeSnap(kundeVon(c, r.kundeId)) };
 }
-export const angSumme = (c, a) => L.angebotSummen(aktivePos(angebotVoll(c, a)));
+// Summen eines Angebots inkl. gewählter Abrechnungsart (s.end: Endsumme, wie sie im Angebot/PDF steht)
+export function angSumme(c, a) {
+  const s = L.angebotSummen(aktivePos(angebotVoll(c, a)));
+  s.end = L.angebotEndsumme(s, a.abrechnung);
+  return s;
+}
 export function angBetragText(s) {
+  if (s.end && s.end.art !== 'auto') return s.end.kurz;
   return L.angebotSummenZeilen(s).map(x => (x[0] === 'Summe monatlich' ? L.eur(x[1]) + ' / Monat' : x[0] === 'Summe jährlich' ? L.eur(x[1]) + ' / Jahr' : L.eur(x[1]))).join(' · ');
 }
 export function angInfo(c, a) {
   const s = angSumme(c, a);
   return { s, status: a.festschreibenAngefordert && !a.nr ? 'Vorgemerkt' : L.angebotStatus(a), kunde: a.nr ? a.kunde : kundeSnap(kundeVon(c, a.kundeId)), text: angBetragText(s),
-    haupt: s.monat ? s.monat : s.einmalig, hauptText: s.monat ? L.eur(s.monat) + ' / Monat' : L.eur(s.einmalig) };
+    haupt: s.end.haupt, hauptText: s.end.kurz };
 }
 
 // Vollständigkeitsprüfung vor dem Festschreiben (wie Excel-Spalte „Prüfung“)
@@ -131,6 +137,7 @@ export function pruefen(c, typ, b) {
     else if (p.preis === '' || p.preis === null || p.preis === undefined) f.push(n + 'Preis fehlt.');
     else if (typ === 'ANG' && !p.intervall) f.push(n + 'Intervall fehlt.');
   });
+  if (typ === 'ANG' && pos.length && pos.every(p => p.intervall)) f.push(...L.angebotEndsumme(L.angebotSummen(pos), b.abrechnung).fehler);
   if (typ === 'RE') {
     if (b.bis && !b.von) f.push('Leistungszeitraum: bitte auch „von“ angeben.');
     if (b.von && b.bis && b.bis < b.von) f.push('Leistungszeitraum: „bis“ liegt vor „von“.');
@@ -174,6 +181,8 @@ export function naechsteNummerVorschau(c, typ, datum) {
 }
 
 // Festschreiben im Gesamtstand: Nummer vergeben, Beleg unveränderlich machen. Wirft bei unvollständigem Beleg.
+// Gestaltungsversion für neu festgeschriebene Belege (lib/pdf.js); bisherige Belege ohne Angabe bleiben Gestaltung 1
+const LAYOUT_AKTUELL = () => (globalThis.PDF && globalThis.PDF.LAYOUT) || 2;
 export function festschreibenImStand(st, typ, id, jetzt) {
   jetzt = jetzt || jetztIso();
   const store = typ === 'RE' ? 'rechnungen' : 'angebote';
@@ -185,11 +194,16 @@ export function festschreibenImStand(st, typ, id, jetzt) {
   if (f.length) throw new Error(f.join(' '));
   const v = typ === 'RE' ? rechnungVoll(c, b) : angebotVoll(c, b);
   const nr = L.naechsteNummer(typ, v.datum, c.einst, belegteNummern(c, typ));
-  const fest = Object.assign(klon(v), { nr, festgeschrieben: jetzt, geaendert: jetzt });
-  delete fest.festschreibenAngefordert; delete fest.festschreibenFehler;
+  const fest = Object.assign(klon(v), { nr, festgeschrieben: jetzt, geaendert: jetzt, layout: LAYOUT_AKTUELL() });
+  delete fest.festschreibenAngefordert; delete fest.festschreibenFehler; delete fest.original; delete fest.rekonstruktion;
   fest.positionen = aktivePos(fest).map(p => typ === 'RE' ? Object.assign({}, p, { vorlage: p.text, text: L.platzhalterRechnung(p.text, fest.von || fest.datum) })
     : Object.assign({}, p, { text: L.platzhalterAngebot(p.text) }));
-  if (typ === 'RE') fest.ziel = v.ziel;
+  if (typ === 'RE') {
+    fest.ziel = v.ziel;
+    // Zahlungs-QR-Code einmalig aus den nun festgeschriebenen Daten erzeugen und unveränderlich mitspeichern
+    const q = zahlungsQR(fest, reSumme(c, fest).gesamt);
+    if (q) { fest.epc = q.ok ? q.text : ''; if (!q.ok) fest.epcFehler = q.fehler.join(' · '); }
+  }
   st[store][id] = fest;
   registrieren(st, typ, nr);
   kreisSetzen(st, typ === 'RE' ? 'reKreis' : 'angKreis', nr, typ === 'RE' ? c.einst.rePrefix : c.einst.angPrefix, fest.datum);
@@ -207,7 +221,8 @@ export function stornoImStand(st, id, jetzt, heute) {
   const sid = uid();
   Object.assign(s, { id: sid, nr, art: 'storno', datum: heute, faellig: heute, stornoVon: r.nr, stornoVonDatum: r.datum, zahlungen: [], monatlich: false,
     hinweis: '', festgeschrieben: jetzt, geaendert: jetzt, erstellt: jetzt, vertragId: r.vertragId || '',
-    positionen: (r.positionen || []).map(p => Object.assign({}, p, { preis: -L.num(p.preis) })) });
+    positionen: (r.positionen || []).map(p => Object.assign({}, p, { preis: -L.num(p.preis) })), layout: LAYOUT_AKTUELL() });
+  delete s.original; delete s.rekonstruktion;
   if (r.historisch) { s.betrag = -L.num(r.betrag); if (r.netto !== '' && r.netto !== undefined) s.netto = -L.num(r.netto); delete s.dateiId; delete s.dateiName; }
   st.rechnungen[sid] = s;
   st.rechnungen[id] = Object.assign(klon(r), { storniertDurch: nr, geaendert: jetzt });
@@ -232,7 +247,7 @@ export function zuruecknehmenImStand(st, id, jetzt) {
   const k = c.kunden.find(x => x.id === r.kundeId) || c.kunden.find(x => r.kunde && x.nr === r.kunde.nr);
   const e = klon(r);
   Object.assign(e, { nr: null, kundeId: k ? k.id : e.kundeId, festgeschrieben: null, geaendert: jetzt, positionen: (r.positionen || []).map(p => Object.assign({}, p, { text: p.vorlage || p.text })) });
-  for (const x of ['kunde', 'firma', 'texte', 'ku', 'ustSatz', 'faellig', 'ziel', 'ref', 'zeitraum']) delete e[x];
+  for (const x of ['kunde', 'firma', 'texte', 'ku', 'ustSatz', 'faellig', 'ziel', 'ref', 'zeitraum', 'layout', 'original', 'rekonstruktion']) delete e[x];
   st.rechnungen[id] = e;
   registrieren(st, 'RE', null, r.nr);
   const ein = st.meta.einstellungen && st.meta.einstellungen.wert;
@@ -255,6 +270,22 @@ export function vorgemerkteFestschreiben(st, jetzt) {
   return out;
 }
 
+/* ---------- SEPA-Zahlungs-QR-Code (EPC) ----------
+   Empfänger und IBAN aus den Unternehmensdaten des Belegs (bei festgeschriebenen: der gespeicherte Stand), Betrag = Rechnungsbetrag,
+   Verwendungszweck = Rechnungsnummer. null = für diesen Beleg nicht vorgesehen (Storno, importiert, Betrag ≤ 0). */
+export function zahlungsQR(r, gesamt) {
+  const E = globalThis.EPC;
+  if (!E || r.art === 'storno' || r.historisch || !(gesamt > 0)) return null;
+  const f = r.firma || {};
+  return E.daten({ empfaenger: f.kontoinhaber || f.inhaber || f.name, iban: f.iban, bic: f.bic, betrag: gesamt, zweck: 'Rechnung ' + (r.nr || '') });
+}
+// Für Entwürfe: Hinweise, warum beim Festschreiben kein QR-Code entstehen würde (blockiert das Festschreiben nicht)
+export function zahlungsQRHinweise(c, r) {
+  const v = rechnungVoll(c, r); const g = reSumme(c, r).gesamt;
+  const q = zahlungsQR({ ...v, nr: 'X' }, g);
+  return q && !q.ok ? q.fehler : [];
+}
+
 /* ---------- Ableitungen aus bestehenden Belegen ---------- */
 export function folgeEntwurf(c, r) {
   const ref = L.parseIso(r.von || r.datum);
@@ -275,6 +306,7 @@ export function angebotKopie(c, a) {
   const k = c.kunden.find(x => x.id === a.kundeId) || c.kunden.find(x => a.kunde && x.nr === a.kunde.nr);
   const e = neuerBeleg('ANG');
   return Object.assign(e, { kundeId: k ? k.id : '', objekt: a.objekt || '', objektId: a.objektId || '', betreff: a.betreff === 'Angebot über Reinigungsleistungen' ? '' : (a.betreff || ''), hinweise: a.hinweise || '', geaendert: jetztIso(),
+    ...(a.abrechnung ? { abrechnung: klon(a.abrechnung) } : {}),
     positionen: a.positionen.map(p => ({ leistungId: p.leistungId || '', text: p.text, menge: p.menge, einheit: p.einheit, preis: p.preis, intervall: p.intervall })) });
 }
 // Vertrag aus angenommenem Angebot: regelmäßige Positionen übernehmen

@@ -30,33 +30,34 @@ html.standalone { height: 100vh; }
   padding: var(--s-3) var(--s-3) var(--s-3);
 }
 .sidebar .marke { display: flex; align-items: center; gap: var(--s-2); height: 44px; padding: 0 var(--s-2); margin-bottom: var(--s-2); }
-.sidebar .marke img { height: 30px; width: auto; display: block; }
-[data-theme="dark"] .sidebar .marke img { filter: brightness(1.15) saturate(1.05); background: #fff; border-radius: 6px; padding: 3px 6px; height: 32px; }
+.sidebar .marke img.marke-lang { height: 34px; width: auto; display: block; }
 .sidebar .marke-kurz { display: none; }
 .sidebar nav { flex: 1; overflow-y: auto; display: flex; flex-direction: column; gap: 2px; margin: 0 calc(-1 * var(--s-1)); padding: 0 var(--s-1); scrollbar-width: thin; }
 .nav-gruppe { margin-top: var(--s-4); padding: 0 var(--s-2) 6px; }
 .nav-gruppe:first-child { margin-top: 0; }
 .nav-link {
   display: flex; align-items: center; gap: 10px; height: 34px; padding: 0 var(--s-2);
-  border-radius: var(--r-md); color: var(--text-muted); font-weight: var(--fw-medium);
+  border-radius: 10px; color: var(--text-muted); font-weight: var(--fw-medium);
   text-decoration: none !important; position: relative;
-  transition: background var(--dur-fast), color var(--dur-fast);
+  transition: background var(--dur-fast), color var(--dur-fast), transform var(--dur-zurueck) var(--ease-zurueck);
 }
 .nav-link svg { color: var(--text-subtle); transition: color var(--dur-fast); }
-.nav-link:hover { background: var(--surface-hover); color: var(--text); }
-.nav-link:hover svg { color: var(--text-muted); }
-.nav-link[aria-current="page"] { background: var(--surface); color: var(--text); box-shadow: var(--shadow-sm); }
-[data-theme="dark"] .nav-link[aria-current="page"] { background: var(--surface-hover); }
+@media (hover: hover) { .nav-link:hover { background: var(--surface-hover); color: var(--text); }
+.nav-link:hover svg { color: var(--text-muted); } }
+/* Desktop: aktive Seite als ruhige, leicht erhabene Glas-Kapsel (Lichtkante oben, weiche Tiefe) statt harter Rahmen */
+.nav-link[aria-current="page"] { background: var(--glas-bg-stark); color: var(--text); box-shadow: 0 1px 2px rgba(16, 24, 40, .06), 0 4px 12px -6px rgba(16, 24, 40, .14), inset 0 1px 0 var(--glas-rand), inset 0 0 0 1px var(--glas-kante); }
+[data-theme="dark"] .nav-link[aria-current="page"] { background: color-mix(in srgb, var(--surface-hover) 85%, transparent); box-shadow: 0 4px 12px -6px rgba(0, 0, 0, .5), inset 0 1px 0 var(--glas-rand), inset 0 0 0 1px var(--glas-kante); }
+.nav-link:active { transform: scale(.97); transition-duration: var(--dur-druck); }
 .nav-link[aria-current="page"] svg { color: var(--primary); }
 .nav-link .zaehler { margin-left: auto; font-size: 11px; font-weight: var(--fw-semibold); min-width: 20px; height: 18px; padding: 0 6px; border-radius: var(--r-full); display: grid; place-items: center; background: var(--fehler-bg); color: var(--fehler); }
-.nav-link .geplant-tag { margin-left: auto; font-size: 10.5px; color: var(--text-subtle); font-weight: var(--fw-medium); }
+.nav-link .geplant-tag { margin-left: auto; font-size: 11px; color: var(--text-muted); font-weight: var(--fw-medium); }
 .nav-link.spaeter { opacity: .78; }
 
 .sidebar-fuss { border-top: 1px solid var(--border); margin-top: var(--s-3); padding-top: var(--s-3); display: flex; flex-direction: column; gap: var(--s-2); }
 .sync { display: flex; align-items: center; gap: var(--s-2); padding: 6px var(--s-2); border-radius: var(--r-md); font-size: var(--fs-small); color: var(--text-muted); }
 .sync .punkt { width: 8px; height: 8px; border-radius: 50%; background: var(--ok); box-shadow: 0 0 0 3px var(--ok-bg); flex: none; }
 .benutzer { display: flex; align-items: center; gap: var(--s-2); padding: 6px var(--s-2); border-radius: var(--r-md); border: 0; background: none; width: 100%; text-align: left; }
-.benutzer:hover { background: var(--surface-hover); }
+@media (hover: hover) { .benutzer:hover { background: var(--surface-hover); } }
 
 /* ---- Hauptbereich -------------------------------------------------- */
 .haupt { display: flex; flex-direction: column; min-width: 0; min-height: 0; }
@@ -72,7 +73,7 @@ html.standalone { height: 100vh; }
 .brotkrumen a { color: var(--text-muted); }
 .brotkrumen .aktuell { color: var(--text); font-weight: var(--fw-medium); }
 .suche-knopf { white-space: nowrap; overflow: hidden; display: flex; align-items: center; gap: var(--s-2); width: 300px; height: 34px; padding: 0 6px 0 10px; border: 1px solid var(--border); border-radius: var(--r-md); background: var(--surface); color: var(--text-subtle); font-size: var(--fs-small); box-shadow: var(--shadow-xs); }
-.suche-knopf:hover { border-color: var(--border-strong); }
+@media (hover: hover) { .suche-knopf:hover { border-color: var(--border-strong); } }
 .suche-knopf .kbd { margin-left: auto; }
 .prototyp-hinweis { display: inline-flex; align-items: center; gap: 6px; height: 24px; padding: 0 10px; border-radius: var(--r-full); background: var(--warn-bg); color: var(--warn); border: 1px solid var(--warn-border); font-size: 12px; font-weight: var(--fw-medium); white-space: nowrap; }
 
@@ -91,9 +92,9 @@ html.standalone { height: 100vh; }
 @media (min-width: 768px) and (max-width: 1199px) {
   .shell { grid-template-columns: var(--sidebar-w-kompakt) minmax(0, 1fr); }
   .sidebar { padding: var(--s-3) 10px; align-items: stretch; }
-  .sidebar .marke img { display: none; }
+  .sidebar .marke img.marke-lang { display: none; }
   .sidebar .marke-kurz { display: grid; width: 40px; height: 40px; border-radius: var(--r-md); background: var(--surface); place-items: center; box-shadow: var(--shadow-sm); }
-  .sidebar .marke-kurz img { height: 26px; width: 26px; object-fit: contain; display: block !important; }
+  .sidebar .marke-kurz img { height: 28px; width: 28px; object-fit: contain; display: block; }
   .sidebar .marke { justify-content: center; padding: 0; }
   .nav-gruppe { font-size: 0; padding: 0; height: 1px; background: var(--border); margin: var(--s-3) 8px; }
   .nav-gruppe:first-child { display: none; }
@@ -125,20 +126,31 @@ html.standalone { height: 100vh; }
   .mobilkopf .titel { flex: 1; min-width: 0; font-size: 17px; font-weight: var(--fw-semibold); }
   .mobilkopf .zurueck { margin-left: -8px; color: var(--primary); }
   .mobilkopf .btn.ghost { color: var(--text); }
-  /* Untere Navigation: zusammenhängende, leicht vom Rand abgesetzte Leiste mit kontinuierlichen Ecken (SVG-Squircle)
-     und einer beweglichen, hellgrauen Hervorhebung. Der äußere Rahmen bleibt Teil der Spalte (Inhalt endet darüber,
-     Aktionsleiste liegt direkt darüber); die untere Safe-Area wird wie bisher als Abstand berücksichtigt – die Leiste
-     selbst liegt vollständig darüber, ohne Safe-Area mindestens --s-2 über dem Rand. */
+  /* Untere Navigation: schwebende Liquid-Glass-Leiste mit kontinuierlichen Ecken (SVG-Squircle) und beweglicher
+     Hervorhebung. Die Leiste liegt über dem unteren Ende des Scrollbereichs, damit der Inhalt sichtbar unscharf
+     hindurchscheint. #inhalt erhält unten genau ihre Höhe als Abstand (nichts bleibt verdeckt), die Aktionsleiste
+     klebt direkt darüber. Die untere Safe-Area wird genau einmal berücksichtigt – die Leiste selbst liegt
+     vollständig darüber, ohne Safe-Area mindestens --s-2 über dem Rand. Nur die Leiste nimmt Berührungen an. */
+  .haupt { position: relative; }
   .tabbar {
-    display: block; flex: none;
-    height: calc(var(--tabbar-h) + var(--tabbar-luft) + var(--tabbar-unten));
+    display: block; position: absolute; left: 0; right: 0; bottom: 0; z-index: 20;
+    height: var(--tabbar-gesamt);
     padding: var(--tabbar-luft) var(--s-3) var(--tabbar-unten);
-    background: var(--bg);
+    pointer-events: none;
   }
-  .tabbar-leiste { position: relative; height: var(--tabbar-h); display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); padding: var(--tabbar-innen); isolation: isolate; }
+  /* sanfter Übergang am unteren Rand (wie die Kantenunschärfe unter iOS-Leisten): Inhalt, der unter und neben
+     der Leiste weiterläuft, tritt ruhig zurück statt hart sichtbar zu bleiben */
+  .tabbar::before { content: ""; position: absolute; inset: 0; z-index: -1; pointer-events: none;
+    background: linear-gradient(to bottom, color-mix(in srgb, var(--bg) 0%, transparent), color-mix(in srgb, var(--bg) 80%, transparent) 50%, var(--bg) calc(100% - var(--tabbar-unten))); }
+  #inhalt { padding-bottom: var(--tabbar-gesamt); scroll-padding-bottom: var(--tabbar-gesamt); }
+  .tabbar-leiste { position: relative; height: var(--tabbar-h); display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); padding: var(--tabbar-innen); isolation: isolate; pointer-events: auto; }
   .squircle { position: absolute; inset: 0; overflow: visible; pointer-events: none; }
-  .tabbar-flaeche { z-index: -2; fill: var(--surface); stroke: var(--border); stroke-width: 1; filter: drop-shadow(0 6px 18px rgba(16, 24, 40, .07)) drop-shadow(0 1px 2px rgba(16, 24, 40, .05)); }
-  :root[data-theme="dark"] .tabbar-flaeche { filter: drop-shadow(0 6px 18px rgba(0, 0, 0, .35)); }
+  .tabbar-glas { position: absolute; inset: 0; z-index: -3; backdrop-filter: var(--glas-filter); -webkit-backdrop-filter: var(--glas-filter); }
+  .tabbar-glas-form { fill: none; }
+  .tabbar-flaeche { z-index: -2; fill: var(--glas-bg); stroke: var(--glas-kante); stroke-width: 1; filter: drop-shadow(0 10px 22px rgba(16, 24, 40, .14)) drop-shadow(0 1px 3px rgba(16, 24, 40, .08)); }
+  :root[data-theme="dark"] .tabbar-flaeche { filter: drop-shadow(0 10px 24px rgba(0, 0, 0, .55)) drop-shadow(0 1px 2px rgba(0, 0, 0, .4)); }
+  /* Lichtreflex: helle Innenkante oben, sanft auslaufend */
+  .tabbar-glas::after { content: ""; position: absolute; inset: 0; background: var(--glas-glanz); box-shadow: inset 0 1px 0 var(--glas-rand); border-radius: 18px; pointer-events: none; }
   .tabbar-anzeiger {
     position: absolute; z-index: -1; top: var(--tabbar-innen); bottom: var(--tabbar-innen); left: var(--tabbar-innen);
     width: calc((100% - 2 * var(--tabbar-innen)) / 5);
@@ -148,7 +160,7 @@ html.standalone { height: 100vh; }
   .tabbar-anzeiger-flaeche { fill: var(--tab-aktiv-bg); }
   .tabbar a {
     display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; min-width: 0;
-    color: var(--text-subtle); font-size: 10.5px; line-height: 13px; font-weight: var(--fw-medium); text-decoration: none !important;
+    color: var(--tab-inaktiv); font-size: 11px; line-height: 13px; font-weight: var(--fw-medium); text-decoration: none !important;
     -webkit-tap-highlight-color: transparent; touch-action: manipulation;
     transition: color var(--dur-nav-farbe) var(--ease), transform var(--dur-zurueck) var(--ease-zurueck);
   }
@@ -167,7 +179,7 @@ html.standalone { height: 100vh; }
     .tab-text { font-size: 10px; letter-spacing: -.01em; }
     .tabbar [aria-current="page"] .tab-text { font-weight: var(--fw-medium); }
   }
-  .tabbar .punkt { position: absolute; top: -1px; right: -5px; width: 8px; height: 8px; border-radius: 50%; background: var(--fehler); box-shadow: 0 0 0 2px var(--surface); }
+  .tabbar .punkt { position: absolute; top: -1px; right: -5px; width: 8px; height: 8px; border-radius: 50%; background: var(--fehler); box-shadow: 0 0 0 2px var(--bg); }
   .seite { padding: var(--s-2) var(--s-4) var(--s-8); }
   .seiten-kopf { margin-bottom: var(--s-4); }
   .seiten-kopf .titel h1 { display: none; }

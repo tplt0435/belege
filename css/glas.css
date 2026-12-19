@@ -1,0 +1,149 @@
+/* ==== Liquid-Glass-Material (v2.4) =====================================================================
+   Eigenes CSS ohne Bibliothek. Ideen aus github.com/topics/liquid-glass (u. a. shuding/liquid-glass, MIT;
+   Sasivisvan/Glass-Morphism, MIT): echte Lichtbrechung per SVG-Filter funktioniert nur in Chromium, nicht in
+   Safari/iOS – sie wird daher nicht vorgetäuscht. Stattdessen ein Material aus mehreren Schichten:
+     1. Tönung (--glas-bg)            halbtransparente Grundfarbe, hell/dunkel eigene Stufen
+     2. Unschärfe + Sättigung         backdrop-filter – der Inhalt dahinter scheint weich durch
+     3. Glanzverlauf (--glas-glanz)   heller Verlauf oben, läuft zur Mitte aus
+     4. Spiegellicht (--glas-licht)   weicher Lichtfleck oben links (Lichtquelle oben)
+     5. Kanten                        helle Innenkante oben, schwächere Rückstrahlung unten, feine Außenkontur
+     6. Tiefe                         zweistufiger Schatten (weit + nah)
+   Eingesetzt nur auf schwebenden Bedienflächen (Navigation, Kopfleisten, Menüs, Dialoge, Meldungen,
+   Aktionsleiste) und auf ausgewählten Bedienelementen. Inhalte (Karten, Tabellen, Belege) bleiben deckend.
+   Schalter „Glas / Deckend“ (Einstellungen → Darstellung): html[data-material="deckend"] schaltet alle
+   Glaseffekte ab – ebenso automatisch bei „Transparenz reduzieren“, „Kontrast erhöhen“ und in Browsern ohne
+   backdrop-filter. */
+
+:root {
+  --glas-filter-leicht: saturate(1.6) blur(14px);
+  --glas-bg-leiste: color-mix(in srgb, var(--bg) 74%, transparent);
+  --glas-licht: radial-gradient(120% 90% at 12% -20%, rgba(255, 255, 255, .55), rgba(255, 255, 255, 0) 55%);
+  --glas-rand-unten: rgba(255, 255, 255, .35);
+  --glas-kontur: 0 0 0 .5px rgba(16, 24, 40, .1);
+  --glas-wahl: linear-gradient(180deg, rgba(255, 255, 255, .95), rgba(255, 255, 255, .78));
+  --glas-wahl-schatten: 0 1px 1px rgba(16, 24, 40, .06), 0 4px 12px -4px rgba(16, 24, 40, .14), inset 0 1px 0 rgba(255, 255, 255, .9), inset 0 0 0 .5px rgba(16, 24, 40, .08);
+  --overlay-bg: rgba(10, 14, 20, .28);
+  --overlay-filter: saturate(1.2) blur(6px);
+}
+[data-theme="dark"] {
+  --glas-filter-leicht: saturate(1.5) blur(16px);
+  --glas-bg-leiste: color-mix(in srgb, var(--bg) 70%, transparent);
+  --glas-licht: radial-gradient(120% 90% at 12% -20%, rgba(255, 255, 255, .1), rgba(255, 255, 255, 0) 55%);
+  --glas-rand-unten: rgba(255, 255, 255, .04);
+  --glas-kontur: 0 0 0 .5px rgba(0, 0, 0, .6);
+  --glas-wahl: linear-gradient(180deg, rgba(255, 255, 255, .16), rgba(255, 255, 255, .08));
+  --glas-wahl-schatten: 0 1px 2px rgba(0, 0, 0, .4), 0 6px 14px -6px rgba(0, 0, 0, .5), inset 0 1px 0 rgba(255, 255, 255, .14), inset 0 0 0 .5px rgba(255, 255, 255, .08);
+  --overlay-bg: rgba(0, 0, 0, .55);
+  --overlay-filter: saturate(1.1) blur(6px);
+}
+
+/* ---- Deckend: alle Glaseffekte aus, volle Lesbarkeit --------------------------------------------- */
+:root[data-material="deckend"], :root[data-material="deckend"][data-theme="dark"] {
+  --glas-bg: var(--surface); --glas-bg-stark: var(--surface); --glas-bg-leiste: var(--bg);
+  --glas-filter: none; --glas-filter-leicht: none; --overlay-filter: none;
+  --glas-glanz: none; --glas-licht: none; --glas-rand: transparent; --glas-rand-unten: transparent;
+  --glas-kante: var(--border); --glas-kontur: 0 0 0 0 transparent;
+  --glas-wahl: var(--surface); --glas-wahl-schatten: var(--shadow-sm);
+}
+:root[data-material="deckend"] { --overlay-bg: rgba(10, 14, 20, .45); }
+:root[data-material="deckend"][data-theme="dark"] { --overlay-bg: rgba(0, 0, 0, .7); }
+@supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+  :root, [data-theme="dark"] { --glas-bg-leiste: var(--bg); --glas-filter-leicht: none; --overlay-filter: none; --glas-licht: none; }
+}
+@media (prefers-reduced-transparency: reduce) {
+  :root, [data-theme="dark"] { --glas-bg-leiste: var(--bg); --glas-filter-leicht: none; --overlay-filter: none; --glas-glanz: none; --glas-licht: none; }
+}
+@media (prefers-contrast: more) {
+  :root, [data-theme="dark"] { --glas-bg-leiste: var(--bg); --glas-filter-leicht: none; --overlay-filter: none; --glas-glanz: none; --glas-licht: none; }
+}
+
+/* ---- Kopfleisten (Desktop oben, Mobil oben) ------------------------------------------------------ */
+.topbar { background: var(--glas-bg-leiste); backdrop-filter: var(--glas-filter-leicht); -webkit-backdrop-filter: var(--glas-filter-leicht); }
+@media (max-width: 767px) {
+  .mobilkopf { background: var(--glas-bg-leiste); backdrop-filter: var(--glas-filter-leicht); -webkit-backdrop-filter: var(--glas-filter-leicht); }
+}
+
+/* ---- Schwebende Flächen: Dialog, Menü, Aktionsleiste, Navigation -------------------------------- */
+.overlay { background: var(--overlay-bg); backdrop-filter: var(--overlay-filter); -webkit-backdrop-filter: var(--overlay-filter); }
+.dialog, .menue {
+  background: var(--glas-licht), var(--glas-glanz), var(--glas-bg-stark);
+  box-shadow: var(--glas-schatten-tief), var(--glas-kontur), inset 0 1px 0 var(--glas-rand), inset 0 -1px 0 var(--glas-rand-unten), inset 0 0 0 1px var(--glas-kante);
+}
+.menue { box-shadow: var(--glas-schatten), var(--glas-kontur), inset 0 1px 0 var(--glas-rand), inset 0 -1px 0 var(--glas-rand-unten), inset 0 0 0 1px var(--glas-kante); }
+/* Inhalt im Dialog bleibt ruhig lesbar: Fuß mit feiner Trennung statt zweiter Glasschicht */
+.dialog-fuss { border-top: 1px solid color-mix(in srgb, var(--glas-kante) 100%, transparent); }
+@media (max-width: 767px) {
+  .aktionsleiste { background: var(--glas-licht), var(--glas-glanz), var(--glas-bg);
+    box-shadow: var(--glas-schatten), var(--glas-kontur), inset 0 1px 0 var(--glas-rand), inset 0 -1px 0 var(--glas-rand-unten), inset 0 0 0 1px var(--glas-kante); }
+  .tabbar-glas::after { background: var(--glas-licht), var(--glas-glanz); box-shadow: inset 0 1px 0 var(--glas-rand), inset 0 -1px 0 var(--glas-rand-unten); }
+}
+/* Meldungen: dunkles Glas (hebt sich in beiden Modi ab) */
+.toast { box-shadow: var(--glas-schatten), inset 0 1px 0 rgba(255, 255, 255, .14), inset 0 -1px 0 rgba(255, 255, 255, .04), inset 0 0 0 .5px rgba(255, 255, 255, .08); }
+:root[data-material="deckend"] .toast { background: var(--grau-900); backdrop-filter: none; -webkit-backdrop-filter: none; }
+:root[data-material="deckend"][data-theme="dark"] .toast { background: #26303C; }
+
+/* ---- Ausgewählte Bedienelemente: erhabene Glas-Kapsel ------------------------------------------- */
+.segment button[aria-pressed="true"] { background: var(--glas-wahl); box-shadow: var(--glas-wahl-schatten); }
+.nav-link[aria-current="page"] { background: var(--glas-licht), var(--glas-wahl); box-shadow: var(--glas-wahl-schatten); }
+[data-theme="dark"] .nav-link[aria-current="page"] { background: var(--glas-licht), var(--glas-wahl); box-shadow: var(--glas-wahl-schatten); }
+
+/* ---- Bewegung (v2.4, nach Apple „Designing Fluid Interfaces“ und Emil Kowalski) --------------------
+   • Erscheinen und Verschwinden auf demselben Weg (räumliche Konsistenz): das Blatt fährt von unten ein und
+     wieder nach unten hinaus, Menüs wachsen aus ihrem Knopf und schrumpfen dorthin zurück.
+   • Kein Nachfedern bei Flächen ohne Schwung; kräftiges ease-out, Ausblenden kürzer als Einblenden.
+   • Glas „materialisiert“: kleine Menüs kommen mit leichter Unschärfe, große Flächen nur mit Deckkraft und
+     Maßstab (Unschärfe auf großen Glasflächen kostet in Safari Bildrate). */
+@keyframes glasAuf { from { opacity: 0; transform: translateY(8px) scale(.97); } }
+@keyframes glasZu { to { opacity: 0; transform: translateY(4px) scale(.98); } }
+@keyframes glasMenue { from { opacity: 0; transform: scale(.94); filter: blur(2px); } }
+@keyframes glasMenueZu { to { opacity: 0; transform: scale(.96); } }
+@keyframes blattAuf { from { transform: translateY(100%); } }
+@keyframes blattZu { to { transform: translateY(100%); } }
+@keyframes ausblenden { to { opacity: 0; } }
+@keyframes meldungAuf { from { opacity: 0; transform: translateY(10px) scale(.97); } }
+@keyframes meldungZu { to { opacity: 0; transform: translateY(6px) scale(.97); } }
+.dialog { animation: glasAuf var(--dur-slow) var(--ease-out); }
+.overlay { animation: einblenden var(--dur) var(--ease-out); }
+.overlay.zu { animation: ausblenden var(--dur-aus) var(--ease-out) forwards; pointer-events: none; }
+.overlay.zu .dialog { animation: glasZu var(--dur-aus) var(--ease-out) forwards; }
+.menue { animation: glasMenue var(--dur) var(--ease-out); }
+.menue.zu { animation: glasMenueZu 120ms var(--ease-out) forwards; pointer-events: none; }
+.toast { animation: meldungAuf 320ms var(--ease-out); }
+.toast.zu { animation: meldungZu var(--dur-aus) var(--ease-out) forwards; pointer-events: none; }
+.segment button { transition: color var(--dur-fast) var(--ease); }
+@media (max-width: 767px) {
+  /* Bottom-Sheet: iOS-Kurve, fährt nach unten wieder hinaus */
+  .dialog { animation: blattAuf var(--dur-blatt) var(--ease-blatt); }
+  .overlay.zu .dialog { animation: blattZu 260ms var(--ease-out) forwards; }
+}
+/* Seitenwechsel: passiert dutzende Male am Tag – nur ein kurzes Einblenden, keine Bewegung */
+.seite { animation: einblenden 140ms var(--ease-out); }
+@media (prefers-reduced-motion: reduce) {
+  /* Ruhig statt ohne Rückmeldung: kurze Überblendungen bleiben, Bewegung entfällt */
+  .dialog, .menue, .toast { animation: einblenden 120ms linear; }
+  .overlay.zu, .overlay.zu .dialog, .menue.zu, .toast.zu { animation: ausblenden 100ms linear forwards; }
+  .laden-voll img { animation: none; }
+  .segment-anzeiger { transition: none !important; }
+}
+/* Hell ↔ Dunkel: weicher Übergang statt hartem Helligkeitssprung (nur während des Umschaltens) */
+:root.thema-wechsel, :root.thema-wechsel * { transition: background-color 220ms var(--ease), color 220ms var(--ease), border-color 220ms var(--ease), fill 220ms var(--ease) !important; }
+
+/* ---- Segment: wandernde Glas-Kapsel statt springender Markierung --------------------------------- */
+.segment { position: relative; isolation: isolate; }
+.segment-anzeiger { position: absolute; z-index: -1; top: 3px; bottom: 3px; left: 0; border-radius: 6px; pointer-events: none;
+  background: var(--glas-wahl); box-shadow: var(--glas-wahl-schatten);
+  transition: transform 300ms var(--ease-feder), width 300ms var(--ease-feder); }
+.segment.mit-anzeiger button[aria-pressed="true"] { background: transparent; box-shadow: none; }
+.segment:not(.bereit) .segment-anzeiger { transition: none; }
+
+/* ---- Auswahl „Glas / Deckend“ in den Einstellungen ---------------------------------------------- */
+.material-wahl { display: grid; grid-template-columns: 1fr 1fr; gap: var(--s-3); }
+.material-karte { border: 1.5px solid var(--border); background: var(--surface); border-radius: var(--r-lg); padding: var(--s-2) var(--s-2) var(--s-3); display: flex; flex-direction: column; gap: var(--s-2); font-weight: var(--fw-medium); color: var(--text); }
+.material-karte .row { justify-content: center; }
+.material-karte[aria-pressed="true"] { border-color: var(--primary); box-shadow: var(--focus-ring); }
+.material-karte .vorschau { position: relative; height: 64px; border-radius: 10px; overflow: hidden;
+  background: linear-gradient(135deg, var(--primary) 0 30%, #E8A23A 30% 55%, var(--grau-500, #8792a2) 55%); }
+.material-karte .vorschau span { position: absolute; left: 12%; right: 12%; top: 22%; bottom: 22%; border-radius: 12px; }
+.material-karte.glas .vorschau span { background: radial-gradient(120% 90% at 12% -20%, rgba(255,255,255,.6), rgba(255,255,255,0) 55%), linear-gradient(180deg, rgba(255,255,255,.45), rgba(255,255,255,0) 50%), rgba(255,255,255,.35);
+  backdrop-filter: blur(8px) saturate(1.6); -webkit-backdrop-filter: blur(8px) saturate(1.6); box-shadow: inset 0 1px 0 rgba(255,255,255,.8), inset 0 0 0 1px rgba(255,255,255,.3), 0 6px 16px -6px rgba(0,0,0,.35); }
+.material-karte.deckend .vorschau span { background: var(--surface); box-shadow: 0 0 0 1px var(--border), 0 4px 10px -6px rgba(0,0,0,.3); }

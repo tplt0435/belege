@@ -56,7 +56,7 @@ export function BelegEditor({ typ, id }) {
     posSetzen(i, { leistungId: l.id, text: l.text, einheit: l.einheit || '', preis: kp.preis, ...(re ? {} : { intervall: l.intervall || 'einmalig' }), menge: b.positionen[i].menge || 1 });
   };
 
-  const vorschau = () => { try { A.oeffnen(A.pdfDatei(typ, b)); } catch (e) { fehlerToast(e, 'Vorschau'); } };
+  const vorschau = () => A.pdfDatei(typ, b).then(A.oeffnen).catch(e => fehlerToast(e, 'Vorschau'));
   // Vor dem Löschen offene Eingaben speichern – sonst könnte das verzögerte Speichern den Entwurf wieder anlegen
   const loeschen = async () => { if (await entwurfLoeschenFragen(typ, gespeichert || b, () => auto.jetzt())) geheZu(re ? 'rechnungen' : 'angebote', true); };
   const festschreiben = async () => {
@@ -74,7 +74,7 @@ export function BelegEditor({ typ, id }) {
     try {
       const r = await A.festschreiben(typ, id);
       if (r.vorgemerkt) toast('Keine Verbindung – zum Festschreiben vorgemerkt. Die Nummer wird beim nächsten Abgleich vergeben.', { icon: 'hourglass', dauer: 7000 });
-      else toast((re ? 'Rechnung ' : 'Angebot ') + r.nr + ' festgeschrieben');
+      else toast((re ? 'Rechnung ' : 'Angebot ') + r.nr + ' festgeschrieben', { ton: 'erfolg' });
     } catch (e) { fehlerToast(e, 'Festschreiben nicht möglich'); }
     finally { setFestLaeuft(false); }
   };
@@ -147,6 +147,7 @@ export function BelegEditor({ typ, id }) {
         <//>`}
 
         <${Positionen} typ=${typ} b=${b} k=${k} c=${c} setze=${setze} posSetzen=${posSetzen} leistungWaehlen=${leistungWaehlen} summe=${summe} />
+        ${!re && html`<${AbrechnungsKarte} b=${b} setze=${setze} summe=${summe} />`}
       </div>
 
       <div class="stack editor-seite">
@@ -154,10 +155,12 @@ export function BelegEditor({ typ, id }) {
           <dl class="daten">
             ${re ? html`${!summe.ust ? '' : html`<dt>Netto</dt><dd class="num">${euro(summe.netto)}</dd><dt>USt.</dt><dd class="num">${euro(summe.ust)}</dd>`}
               <dt class="semibold" style="color:var(--text)">Gesamt</dt><dd class="semibold num" style="font-size:18px">${euro(summe.gesamt)}</dd>`
-            : L.angebotSummenZeilen(summe).map(z => html`<dt>${z[0]}</dt><dd class="num medium">${euro(z[1])}</dd>`)}
+            : summe.end.zeilen.map((z, i, l) => html`<dt class=${i === l.length - 1 ? 'semibold' : ''} style=${i === l.length - 1 ? 'color:var(--text)' : ''}>${z[0]}</dt><dd class=${'num ' + (i === l.length - 1 ? 'semibold' : 'medium')}>${euro(z[1])}</dd>`)}
           </dl>
+          ${!re && summe.end.erklaerung && html`<p class="micro muted" style="margin-top:var(--s-2)">${summe.end.erklaerung}</p>`}
           ${c.einst.ku && html`<p class="micro muted" style="margin-top:var(--s-3)">Kleinunternehmer – ohne Umsatzsteuer (§ 19 UStG)</p>`}
         <//>
+        ${re && G.zahlungsQRHinweise(c, b).length > 0 && html`<${Hinweis} ton="warn" icon="qr-code"><b>Ohne Zahlungs-QR-Code:</b> ${G.zahlungsQRHinweise(c, b).join(' · ')}. Die Rechnung kann trotzdem festgeschrieben werden; Bankdaten unter Einstellungen → Unternehmen.<//>`}
         ${fehler.length > 0 ? html`<${Karte} titel="Vor dem Festschreiben"><ul class="pruefliste">${fehler.map(f => html`<li><${Icon} n="circle-alert" cls="klein" />${f}</li>`)}</ul><//>`
           : html`<${Hinweis} ton="ok">Vollständig – kann festgeschrieben werden.<//>`}
       </div>
@@ -174,6 +177,29 @@ export function BelegEditor({ typ, id }) {
       ${!gesperrt && html`<button class="btn primary" disabled=${festLaeuft} onClick=${festschreiben}><${Icon} n="lock" />Festschreiben</button>`}
     </div>
   </div>`;
+}
+
+/* Abrechnungsart des Angebots: bestimmt, welche Endsumme im Angebot steht (keine automatische Jahreshochrechnung,
+   wenn sie nicht gewählt ist). Ohne Auswahl gilt „Automatisch (wie bisher)“ – bestehende Angebote bleiben unverändert. */
+function AbrechnungsKarte({ b, setze, summe }) {
+  const abr = b.abrechnung || { art: 'auto' };
+  const art = abr.art || 'auto';
+  const setzeAbr = t => setze(a => ({ abrechnung: { ...(a.abrechnung || { art: 'auto' }), ...t } }));
+  const jahr = summe.jahr, mon = L.round2(jahr / 12);
+  const vorschau = x => { const e = L.angebotEndsumme(summe, { ...abr, art: x }); return e.fehler.length ? '' : e.kurz; };
+  return html`<${Karte} titel="Abrechnung" untertitel="Wie die angebotene Leistung berechnet und im Angebot dargestellt wird">
+    <div class="abrechnung-wahl" role="radiogroup" aria-label="Abrechnungsart">
+      ${L.ABRECHNUNG.map(([w, t]) => { const v = w === 'auto' ? summe.end && art === 'auto' ? summe.end.kurz : L.angebotEndsumme(summe, { art: 'auto' }).kurz : vorschau(w);
+        return html`<button type="button" role="radio" aria-checked=${art === w} class=${'abrechnung-option' + (art === w ? ' aktiv' : '')} onClick=${() => setzeAbr({ art: w, ...(w === 'zeitraum' && !abr.von ? { von: L.iso(new Date(new Date().getFullYear() + 1, 0, 1)), bis: L.iso(new Date(new Date().getFullYear() + 1, 11, 31)) } : {}) })}>
+          <span class="abrechnung-titel">${t}</span><span class="abrechnung-wert num">${v || '–'}</span></button>`; })}
+    </div>
+    ${art === 'zeitraum' && html`<div class="raster-2" style="margin-top:var(--s-4)">
+      <${Text} label="Beginn" typ="date" wert=${abr.von || ''} setze=${x => setzeAbr({ von: x })} />
+      <${Text} label="Ende" typ="date" wert=${abr.bis || ''} setze=${x => setzeAbr({ bis: x })} hilfe=${(() => { const n = L.ganzeMonate(abr.von, abr.bis); return n ? n + ' Monate' : 'Ganze Monate, z. B. 01.01. bis 31.12.'; })()} />
+    </div>`}
+    ${jahr !== 0 && html`<p class="micro muted" style="margin-top:var(--s-3)">Grundlage: regelmäßige Leistungen ${euro(jahr)} im Jahr (${euro(mon)} je Monat${L.round2(mon * 12) !== jahr ? ', gerundet' : ''}).</p>`}
+    ${summe.end.fehler.map(f => html`<div style="margin-top:var(--s-3)"><${Hinweis} ton="warn">${f}<//></div>`)}
+  <//>`;
 }
 
 export function Positionen({ typ, b, k, c, setze, posSetzen, leistungWaehlen, summe }) {
@@ -213,7 +239,7 @@ export function Positionen({ typ, b, k, c, setze, posSetzen, leistungWaehlen, su
       })}
     </div>
     <datalist id="einheiten">${L.EINHEITEN.map(e => html`<option value=${e} />`)}</datalist>
-    <div class="row" style="margin-top:var(--s-3)"><button class="btn sm ghost" onClick=${() => setze(a => ({ positionen: [...a.positionen, G.leerePos()] }))}><${Icon} n="plus" cls="klein" />Weitere Position</button>
+    <div class="row wrap pos-fuss" style="margin-top:var(--s-3)"><button class="btn sm ghost" onClick=${() => setze(a => ({ positionen: [...a.positionen, G.leerePos()] }))}><${Icon} n="plus" cls="klein" />Weitere Position</button>
       <span class="spacer"></span><span class="small muted">Summe</span><span class="num semibold">${re ? euro(summe.gesamt) : G.angBetragText(summe)}</span></div>
   <//>`;
 }
