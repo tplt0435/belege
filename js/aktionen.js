@@ -103,8 +103,8 @@ export const angebotWiederherstellen = id => wiederherstellen('ANG', id);
 export const rechnungEntfernen = async id => { await inPapierkorb('RE', id); return [id]; };
 export const rechnungWiederherstellen = async id => { await wiederherstellen('RE', id); return [id]; };
 
-/* Endgültig löschen: nur aus dem Papierkorb, keine weiteren Sperren. Die Nummer bleibt im Nummernregister vergeben (wird nie
-   erneut verwendet). Die zugehörigen PDF-Dateien (Original, frühere Fassungen, gesicherte Rekonstruktion) werden auf diesem
+/* Endgültig löschen: nur aus dem Papierkorb, keine weiteren Sperren. Die Nummer wird damit frei (v3.4: die
+   nächste neue Rechnung erhält die kleinste freie Nummer). Die zugehörigen PDF-Dateien (Original, frühere Fassungen, gesicherte Rekonstruktion) werden auf diesem
    Gerät mit entfernt. Hinweis zur Aufbewahrungsfrist nur zur Information (merge.js › nochAufbewahren). */
 export const endgueltigLoeschbar = b => M.endgueltigLoeschbar(b);
 export const nochAufbewahren = b => M.nochAufbewahren(b, L.heute());
@@ -152,7 +152,15 @@ export async function angeboteAusStandWiederherstellen(angebote, dateien, quelle
   for (const o of angebote) {
     const cur = await DB.hole('angebote', o.id);
     const t = jetzt();
-    if (!cur) {
+    // v3.4: Nummer inzwischen an ein anderes Angebot vergeben (endgültig gelöscht, Nummer wiederverwendet) → nur als Entwurf
+    const vergeben = !cur && o.nr && (await DB.alle('angebote')).some(a => a.id !== o.id && L.nrSchluessel(a.nr) === L.nrSchluessel(o.nr));
+    if (vergeben) {
+      const x = G.klon(o);
+      for (const f of ['nr', 'festgeschrieben', 'original', 'rekonstruktion', 'vorFassungen', 'fassung', 'festschreibenAngefordert', 'festschreibenFehler', ...M.PAPIERKORB_FELDER]) delete x[f];
+      Object.assign(x, { id: G.uid(), erstellt: t, geaendert: t, betreff: (o.betreff || 'Angebot') + ' (aus ' + (quelle || 'Backup') + ', bisher ' + o.nr + ')' });
+      await DB.speichere('angebote', x);
+      out.push({ nr: 'Entwurf', ergebnis: 'als Entwurf hinzugefügt – ' + o.nr + ' ist inzwischen neu vergeben' });
+    } else if (!cur) {
       const x = G.klon(o);
       if (M.imPapierkorb(x)) x.wiederhergestellt = spaeter(t, x.entfernt);
       x.geaendert = t;

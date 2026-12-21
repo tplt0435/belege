@@ -221,7 +221,7 @@ export function Schalter({ label, wert, setze, hilfe }) {
 // Dezimalzahl: zeigt 1.234,50 an, liefert Zahl oder '' (leer)
 export function Zahl({ label, wert, setze, stellen = 2, hilfe, einheit, platzhalter, cls, kompakt, pruefen }) {
   const L = globalThis.Logik;
-  const formatieren = v => v === '' || v === null || v === undefined ? '' : L.zahl(v, stellen === 'auto' ? (Number(v) % 1 ? 2 : 0) : stellen);
+  const formatieren = v => v === '' || v === null || v === undefined ? '' : stellen === 'jahr' ? String(Math.round(Number(v)) || '') : L.zahl(v, stellen === 'auto' ? (Number(v) % 1 ? 2 : 0) : stellen);   // Jahreszahl ohne Tausenderpunkt
   const [text, setText] = useState(formatieren(wert));
   const fokus = useRef(false);
   useEffect(() => { if (!fokus.current) setText(formatieren(wert)); }, [wert]);

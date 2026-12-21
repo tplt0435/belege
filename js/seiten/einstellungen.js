@@ -46,11 +46,11 @@ export function Einstellungen() {
   });
   const F = (pfad, label, opt = {}) => html`<${Text} label=${label} typ=${opt.typ} hilfe=${opt.hilfe} platzhalter=${opt.platzhalter} extra=${opt.extra}
     wert=${pfad.split('.').reduce((o, k) => (o ? o[k] : ''), e)} setze=${x => setze(pfad, x)} />`;
-  const N = (pfad, label, opt = {}) => html`<${Zahl} label=${label} stellen=${0} hilfe=${opt.hilfe} platzhalter=${opt.platzhalter}
+  const N = (pfad, label, opt = {}) => html`<${Zahl} label=${label} stellen=${/jahr|FormatNeuAb/i.test(pfad) ? 'jahr' : 0} hilfe=${opt.hilfe} platzhalter=${opt.platzhalter}
     wert=${pfad.split('.').reduce((o, k) => (o ? o[k] : ''), e)} setze=${x => setze(pfad, x === '' ? (opt.leer ?? 0) : x)} />`;
   const T = (pfad, label) => html`<${Bereich} label=${label} zeilen=${3} wert=${pfad.split('.').reduce((o, k) => o[k], e)} setze=${x => setze(pfad, x)} />`;
   const verringernBestaetigen = async () => {
-    if (!await bestaetigen('Nummernkreis verringern?', 'Die zuletzt vergebene Nummer wird verringert. Doppelte Nummern verhindert die App trotzdem (vergebene Nummern werden nie erneut verwendet). Nur ändern, wenn Sie sicher sind.', { ok: 'Trotzdem speichern', gefahr: true })) return;
+    if (!await bestaetigen('Nummernkreis verringern?', 'Der Wert „Außerhalb der App vergeben bis“ wird verringert. Nummern darüber, die außerhalb der App (z. B. in Excel) vergeben wurden, könnten dann ein zweites Mal vergeben werden. Doppelte Nummern innerhalb der App verhindert sie weiterhin. Nur ändern, wenn Sie sicher sind.', { ok: 'Trotzdem speichern', gefahr: true })) return;
     freigabe.current = true; if (await auto.jetzt()) toast('Einstellungen gespeichert');
   };
   const logoWaehlen = async ev => {
@@ -108,16 +108,16 @@ export function Einstellungen() {
       ${tab === 'nummern' && html`
         <${Karte} titel="Rechnungen"><div class="stack">
           <div class="raster-2">${F('rePrefix', 'Präfix')}${N('zahlungsziel', 'Zahlungsziel (Tage)')}</div>
-          <div class="raster-2">${N('reKreis.jahr', 'Nummernkreis Jahr')}${N('reKreis.letzte', 'Zuletzt vergebene Nr.')}</div>
+          <div class="raster-2">${N('reKreis.jahr', 'Nummernkreis Jahr')}${N('reKreis.letzte', 'Außerhalb der App vergeben bis')}</div>
           ${N('reFormatNeuAb', 'Neues Nummernformat ab Jahr')}
-          <p class="small muted">Vor diesem Jahr: Präfix + Jahr + 3 Stellen (z. B. RE2026020). Ab diesem Jahr: Präfix + Jahr + Bindestrich + 3 Stellen (z. B. RE2027-001). Bereits vergebene und importierte Nummern werden nie erneut vergeben.</p>
+          <p class="small muted">Vor diesem Jahr: Präfix + Jahr + 3 Stellen (z. B. RE2026020). Ab diesem Jahr: Präfix + Jahr + Bindestrich + 3 Stellen (z. B. RE2027-001). Neue Rechnungen erhalten die kleinste freie Nummer des Jahres. Belegt sind alle vorhandenen Rechnungen, auch importierte und solche im Papierkorb; erst endgültig gelöschte Nummern werden wieder frei. Vorhandene Rechnungen werden nie umnummeriert. „Außerhalb der App vergeben bis“ nur ausfüllen, wenn Nummern dieses Jahres anderswo (z. B. in Excel) vergeben wurden – diese werden nie verwendet.</p>
           <dl class="daten"><dt>Nächste Rechnungsnummer</dt><dd class="semibold num">${G.naechsteNummerVorschau(kc, 'RE', L.heute())}</dd>
             ${Object.keys(jahre).sort().map(y => html`<dt>${y}: ${jahre[y].n} Rechnung${jahre[y].n > 1 ? 'en' : ''}${jahre[y].imp ? ` (${jahre[y].imp} importiert)` : ''}</dt><dd class="num">höchste ${jahre[y].max}</dd>`)}
             <dt>Erste Nummer ${j + 1}</dt><dd class="num">${G.naechsteNummerVorschau(kc, 'RE', (j + 1) + '-01-01')}</dd></dl>
         </div><//>
         <${Karte} titel="Angebote"><div class="stack">
           <div class="raster-2">${F('angPrefix', 'Präfix')}${N('gueltigkeit', 'Gültigkeit (Tage)')}</div>
-          <div class="raster-2">${N('angKreis.jahr', 'Nummernkreis Jahr')}${N('angKreis.letzte', 'Zuletzt vergebene Nr.')}</div>
+          <div class="raster-2">${N('angKreis.jahr', 'Nummernkreis Jahr')}${N('angKreis.letzte', 'Außerhalb der App vergeben bis')}</div>
           <dl class="daten"><dt>Nächste Angebotsnummer</dt><dd class="semibold num">${G.naechsteNummerVorschau(kc, 'ANG', L.heute())}</dd></dl>
         </div><//>`}
       ${tab === 'texte' && html`

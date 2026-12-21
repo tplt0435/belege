@@ -175,7 +175,8 @@ export const sicherungHinzufuegen = (rec, loeschen) => tx(['sicherungen'], 'read
   for (const id of (loeschen || [])) st.delete(id);
 });
 
-// Ersetzt alle Geschäftsdaten durch einen Stand (Wiederherstellung). Das Nummernregister wird zusammengeführt (nie verkleinert).
+// Ersetzt alle Geschäftsdaten durch einen Stand (Wiederherstellung). Das Nummernregister (Protokoll) wird zusammengeführt.
+// Gespeicherte Belege, die im Stand fehlen, bleiben erhalten (außer beim Ersetzen durch den zentralen Stand).
 // Papierkorb-Markierungen des aktuellen Stands bleiben dabei erhalten (je Zeitstempel der jüngste Wert): ein älterer Stand holt
 // gelöschte Angebote nicht unbemerkt zurück – dafür gibt es den Papierkorb und die Einzelwiederherstellung.
 export async function allesErsetzen(d, opt = {}) {
@@ -194,6 +195,12 @@ export async function allesErsetzen(d, opt = {}) {
         }
         if (jetzt && jetzt.has(o.id)) { const x = Object.assign({}, o); papierkorbZusammen(x, [jetzt.get(o.id), o], []); st.put(x); }
         else st.put(o);
+      }
+      // v3.4: Gespeicherte Belege, die im eingespielten Stand fehlen (neuer als das Backup), bleiben erhalten – sonst würden
+      // ihre Nummern frei und könnten ein zweites Mal vergeben werden. Entfernen nur bewusst über den Papierkorb.
+      if (jetzt && opt.art !== 'abgleich') for (const [id, o] of jetzt) {
+        if (!o || !o.nr || (d[s] || {})[id] || loeschAktiv(tot[loeschSchluessel(s, id)])) continue;
+        st.put(o);
       }
     }
     for (const x of (opt.dateien || [])) t.objectStore('dateien').put(x);
