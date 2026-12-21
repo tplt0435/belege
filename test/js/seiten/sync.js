@@ -106,7 +106,7 @@ function Verlauf() {
     try { alt = await Sync.versionLesen(v.sha); } catch (e) { fehlerToast(e); return; }
     const n = s => Object.keys(alt.stand[s] || {}).length;
     const ok = await bestaetigen('Version wiederherstellen?', html`<div class="stack eng"><p>Stand vom <b>${zeit(alt.zeit || v.zeit)}</b>${alt.geraet ? ' (' + alt.geraet + ')' : ''}: ${n('kunden')} Kunden, ${Object.values(alt.stand.rechnungen || {}).filter(r => r.nr).length} Rechnungen, ${n('angebote')} Angebote.</p>
-      <p class="small">Dieser Stand wird als neue Version gespeichert und auf alle Geräte übertragen. Der heutige Stand bleibt im Verlauf erhalten und kann ebenfalls wiederhergestellt werden. Vergebene Rechnungsnummern werden nie erneut vergeben.</p>
+      <p class="small">Dieser Stand wird als neue Version gespeichert und auf alle Geräte übertragen. Der heutige Stand bleibt im Verlauf erhalten und kann ebenfalls wiederhergestellt werden. Vorhandene Rechnungen behalten ihre Nummer.</p>
       <p class="small"><b>Gespeicherte Rechnungen und Angebote, die nach diesem Stand entstanden sind, bleiben erhalten.</b></p></div>`,
       { ok: 'Wiederherstellen', gefahr: true, eingabe: { label: 'Zur Bestätigung WIEDERHERSTELLEN eingeben', erwartet: 'WIEDERHERSTELLEN' } });
     if (!ok) return;
@@ -231,13 +231,14 @@ export function KonflikteSeite() {
           : k.art === 'fassung' ? html`<p class="small">Der Beleg wurde auf beiden Geräten fast gleichzeitig <b>bearbeitet und gespeichert</b>. Es gilt eine Fassung; Ihre ist hier aufbewahrt und kann als neuer Entwurf übernommen werden.</p>`
           : k.art === 'erhalten' ? html`<p class="small">Dieser <b>gespeicherte</b> Beleg fehlte auf einem Gerät (z. B. nach dem Einspielen eines älteren Stands). Ausgestellte Belege werden nie durch den Abgleich gelöscht – er wurde <b>erhalten</b>. Bitte kurz prüfen.</p>`
           : k.art === 'loeschen' ? html`<p class="small">Der Datensatz wurde auf einem Gerät gelöscht und auf dem anderen geändert. Er wurde zur Sicherheit <b>behalten</b>.</p>`
+          : k.art === 'nummerVergeben' ? html`<p class="small">Der Beleg wurde auf einem Gerät <b>endgültig gelöscht</b> und auf dem anderen weiter genutzt. Seine Nummer ist inzwischen an einen neuen Beleg vergeben, deshalb gilt die Löschung. Ihre Fassung ist hier aufbewahrt und kann als neuer Entwurf (mit neuer Nummer beim Speichern) übernommen werden.</p>`
           : k.art === 'papierkorb' ? html`<p class="small">Das Angebot wurde fast gleichzeitig auf einem Gerät <b>in den Papierkorb verschoben</b> und auf dem anderen <b>wiederhergestellt</b>. Es gilt die spätere Aktion. Bei Bedarf unter „Angebote“ erneut verschieben oder im Papierkorb wiederherstellen.</p>`
           : html`<div class="tabelle-wrap"><table class="tabelle kompakt"><thead><tr><th>Feld</th><th>Jetzt gültig</th><th>Ihre Fassung</th></tr></thead>
             <tbody>${k.felder.map(f => html`<tr><td class="muted">${pfadText(f.pfad)}</td><td>${wertText(f.fern)}</td><td>${wertText(f.lokal)}</td></tr>`)}</tbody></table></div>`}
         <div class="row wrap">
           <button class="btn primary" onClick=${() => erledigt(k.id)}><${Icon} n="check" />Gültige Fassung behalten</button>
           ${k.art === 'feld' && html`<button class="btn" onClick=${() => meineUebernehmen(k)}>Meine Fassung übernehmen</button>`}
-          ${(k.art === 'festgeschrieben' || k.art === 'fassung') && k.lokal && html`<button class="btn" onClick=${() => alsEntwurf(k)}>Meine Änderungen als neuen Entwurf</button>`}
+          ${(k.art === 'festgeschrieben' || k.art === 'fassung' || k.art === 'nummerVergeben') && k.lokal && html`<button class="btn" onClick=${() => alsEntwurf(k)}>Meine Änderungen als neuen Entwurf</button>`}
           ${k.art === 'loeschen' && html`<button class="btn ghost danger" onClick=${() => trotzdemLoeschen(k)}>Doch löschen</button>`}
         </div>
       </div><//>`)}</div>`}

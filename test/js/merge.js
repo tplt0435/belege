@@ -125,6 +125,7 @@ export function datensatz3(store, basis, lokal, fern, konflikte) {
    Es wächst nur: beim Abgleich und beim Einspielen eines Backups wird es vereinigt (auch mit der Basis), und Datensätze,
    die darin stehen, werden nie wieder angelegt – weder durch einen älteren Stand noch durch ein anderes Gerät. */
 export const loeschSchluessel = (s, id) => s + '/' + id;
+const nrNorm = nr => String(nr || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
 // Register-Einträge: { z, nr, endgueltig?, aufgehoben? }. Vereinigung über alle Stände: jüngstes z, jüngstes „aufgehoben“.
 // „aufgehoben“ (Löschung verworfen, weil der Beleg auf dem anderen Gerät inzwischen bearbeitet wurde) gilt nur für Löschungen
 // bis zu diesem Zeitpunkt – eine spätere, erneute Löschung desselben Belegs (jüngeres z) ist wieder wirksam.
@@ -201,12 +202,14 @@ export function zusammenfuehren(basis, lokal, fern) {
   for (const s of DATEN.concat('meta')) {
     const B = basis[s] || {}, Lc = lokal[s] || {}, F = fern[s] || {};
     stand[s] = {};
+    const bewahrt = [];
     for (const id of new Set([...Object.keys(B), ...Object.keys(Lc), ...Object.keys(F)])) {
       const ks = [];
       let v;
       const sl = s !== 'meta' && loeschSchluessel(s, id);
       if (sl && loeschAktiv(tot[sl])) {
         if (loeschungGilt(tot[sl], B[id], [Lc[id], F[id]])) continue;   // endgültig gelöscht: kommt nie zurück
+        bewahrt.push({ id, eintrag: tot[sl] });
         tot[sl] = Object.assign({}, tot[sl], { aufgehoben: new Date().toISOString() });   // Beleg geschützt/bearbeitet → bleibt
       }
       if (s === 'meta' && id === 'nummern') v = nummern3(B[id], Lc[id], F[id]);
@@ -215,11 +218,22 @@ export function zusammenfuehren(basis, lokal, fern) {
       for (const x of ks) konflikte.push(Object.assign({ id }, x));
       if (v !== undefined) stand[s][id] = v;
     }
+    // v3.4: Endgültig gelöschte Nummern werden wieder vergeben. Hat ein Gerät einen endgültig gelöschten Beleg
+    // inzwischen wiederhergestellt oder neu gespeichert, während seine Nummer schon an einen neuen Beleg ging, gilt die
+    // Löschung trotzdem – sonst trügen zwei Belege dieselbe Nummer. Die eigene Fassung bleibt unter „Abweichungen“.
+    if (s === 'rechnungen' || s === 'angebote') for (const { id, eintrag } of bewahrt) {
+      const v = stand[s][id], n = v && nrNorm(v.nr);
+      if (!n || !Object.keys(stand[s]).some(x => x !== id && nrNorm(stand[s][x].nr) === n)) continue;
+      delete stand[s][id];
+      tot[loeschSchluessel(s, id)] = eintrag;
+      for (let i = konflikte.length - 1; i >= 0; i--) if (konflikte[i].id === id && konflikte[i].store === s) konflikte.splice(i, 1);
+      konflikte.push({ id, store: s, pfad: [], art: 'nummerVergeben', lokal: klon(Lc[id] || v), fern: klon(F[id]), basis: klon(B[id]) });
+    }
   }
   return { stand, konflikte };
 }
 
-// Nummernregister: Einträge werden zusammengeführt; freigegeben wird eine Nummer nur, wenn beide Seiten zustimmen
+// Nummernregister (seit v3.4 nur Protokoll der je vergebenen Nummern, belegt nichts): Einträge werden zusammengeführt; freigegeben wird eine Nummer nur, wenn beide Seiten zustimmen
 // (d. h. die andere Seite sie seit dem letzten Abgleich nicht verändert hat). Doppelte Vergabe ist ausgeschlossen,
 // weil Nummern nur im Abgleich mit der zentralen Ablage vergeben werden.
 function nummern3(b, l, f) {

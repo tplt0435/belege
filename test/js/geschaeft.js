@@ -154,12 +154,41 @@ export function neuerBeleg(typ) {
 }
 export function leerePos() { return { leistungId: '', text: '', menge: '', einheit: '', preis: '', intervall: '' }; }
 
-/* ---------- Nummern ---------- */
+/* ---------- Nummern (v3.4: kleinste freie Nummer nach tatsächlichem Bestand) ----------
+   Belegt ist eine Nummer genau dann, wenn ein Beleg mit ihr im Datenbestand liegt – auch im Papierkorb (er behält seine
+   Nummer). Erst das endgültige Löschen gibt sie frei; die nächste Vergabe nimmt dann die kleinste freie Nummer des Jahres.
+   Vorhandene Belege werden nie umnummeriert. Doppelte Vergabe zwischen Geräten ist ausgeschlossen, weil Nummern bei
+   eingerichtetem Abgleich nur auf dem zentralen Stand vergeben werden (sha-geprüft, bei Konkurrenz neu zusammengeführt).
+   Das Nummernregister (meta „nummern“) ist nur noch ein Protokoll der von der App je vergebenen Nummern; es belegt nichts.
+   Nummernkreis in den Einstellungen („bereits vergeben bis“): Nummern bis einschließlich dieses Werts gelten als außerhalb
+   der App vergeben (z. B. in Excel) und werden nie verwendet. Frühere Versionen haben den Wert bei jeder Vergabe
+   hochgezählt; Werte, die nur aus dieser Zählung stammen (im Protokoll stehen), werden deshalb übergangen. */
 export function belegteNummern(c, typ) {
-  const l = (typ === 'RE' ? c.rechnungen : c.angebote).filter(x => x.nr).map(x => x.nr);
-  const k = new Set(l.map(L.nrSchluessel));
-  const reg = Object.values((c.nummern && c.nummern[typ]) || {});
-  return l.concat(reg.filter(x => !k.has(L.nrSchluessel(x))));
+  const l = typ === 'RE' ? c.rechnungen : (c.angebote || []).concat(c.angeboteEntfernt || []);
+  return l.filter(x => x && x.nr).map(x => x.nr);
+}
+function lfdVon(typ, nr, einst, j) {
+  if (typ === 'RE') { const t = L.nummerTeile(nr); return t && t.jahr === j ? t.lfd : 0; }
+  return L.lfdAusNummer(nr, einst.angPrefix, j);
+}
+// Untergrenze des Jahres j: manuell gesetzter Kreis-Wert, ohne die nur hochgezählten (protokollierten) App-Nummern
+export function nummernUntergrenze(c, typ, j) {
+  const k = typ === 'RE' ? c.einst.reKreis : c.einst.angKreis;
+  if (!k || Number(k.jahr) !== Number(j)) return 0;
+  const prot = new Set(Object.values((c.nummern && c.nummern[typ]) || {}).map(nr => lfdVon(typ, nr, c.einst, j)).filter(Boolean));
+  let g = Math.max(0, Math.floor(L.num(k.letzte)));
+  while (g > 0 && prot.has(g)) g--;
+  return g;
+}
+const nummerBilden = (typ, j, lfd, einst) => typ === 'RE' ? L.reNummer(j, lfd, einst) : einst.angPrefix + '-' + j + '-' + String(lfd).padStart(3, '0');
+export function freieNummer(c, typ, datum) {
+  const j = L.jahr(datum || L.heute());
+  const belegt = belegteNummern(c, typ);
+  const lfds = new Set(belegt.map(nr => lfdVon(typ, nr, c.einst, j)).filter(Boolean));
+  const schl = new Set(belegt.map(L.nrSchluessel));
+  let lfd = nummernUntergrenze(c, typ, j) + 1;
+  while (lfds.has(lfd) || schl.has(L.nrSchluessel(nummerBilden(typ, j, lfd, c.einst)))) lfd++;
+  return nummerBilden(typ, j, lfd, c.einst);
 }
 function registrieren(st, art, nr, frei) {
   st.meta = st.meta || {};
@@ -169,15 +198,8 @@ function registrieren(st, art, nr, frei) {
   if (frei) delete reg[art][L.nrSchluessel(frei)];
   st.meta.nummern = { id: 'nummern', wert: reg };
 }
-function kreisSetzen(st, kreis, nr, prefix, datum) {
-  const e = st.meta.einstellungen && st.meta.einstellungen.wert;
-  if (!e) return;
-  const j = L.jahr(datum);
-  const k = e[kreis] || { jahr: j, letzte: 0 };
-  if (j >= Number(k.jahr)) e[kreis] = { jahr: j, letzte: L.lfdAusNummer(nr, prefix, j) };
-}
 export function naechsteNummerVorschau(c, typ, datum) {
-  return L.naechsteNummer(typ, datum || L.heute(), c.einst, belegteNummern(c, typ));
+  return freieNummer(c, typ, datum || L.heute());
 }
 
 /* Speichern im Gesamtstand (intern weiterhin „festschreiben“): Nummer vergeben, Beleg mit allen Angaben (Kunde, Firma, Texte)
@@ -207,11 +229,10 @@ export function festschreibenImStand(st, typ, id, jetzt) {
   const f = pruefen(c, typ, b);
   if (f.length) throw new Error(f.join(' '));
   const v = typ === 'RE' ? rechnungVoll(c, b) : angebotVoll(c, b);
-  const nr = L.naechsteNummer(typ, v.datum, c.einst, belegteNummern(c, typ));
+  const nr = freieNummer(c, typ, v.datum);
   const fest = fassungBilden(c, typ, v, nr, jetzt);
   st[store][id] = fest;
   registrieren(st, typ, nr);
-  kreisSetzen(st, typ === 'RE' ? 'reKreis' : 'angKreis', nr, typ === 'RE' ? c.einst.rePrefix : c.einst.angPrefix, fest.datum);
   return { nr };
 }
 /* ---------- Gespeicherte Belege bearbeiten (v3.3) ----------
@@ -261,7 +282,7 @@ export function stornoImStand(st, id, jetzt, heute) {
   if (!r || !r.nr) throw new Error('Rechnung nicht gefunden');
   if (r.art === 'storno' || r.storniertDurch) return { schon: true, nr: r.storniertDurch };
   const c = kontextAusStand(st);
-  const nr = L.naechsteNummer('RE', heute, c.einst, belegteNummern(c, 'RE'));
+  const nr = freieNummer(c, 'RE', heute);
   const s = klon(r);
   const sid = uid();
   Object.assign(s, { id: sid, nr, art: 'storno', datum: heute, faellig: heute, stornoVon: r.nr, stornoVonDatum: r.datum, zahlungen: [], monatlich: false,
@@ -272,7 +293,6 @@ export function stornoImStand(st, id, jetzt, heute) {
   st.rechnungen[sid] = s;
   st.rechnungen[id] = Object.assign(klon(r), { storniertDurch: nr, geaendert: jetzt });
   registrieren(st, 'RE', nr);
-  kreisSetzen(st, 'reKreis', nr, c.einst.rePrefix, heute);
   return { nr, id: sid };
 }
 // Letzte Rechnung zurücknehmen (nur versehentlich festgeschrieben, nicht versendet): wird wieder Entwurf, Nummer frei
@@ -401,7 +421,7 @@ export function perioden(v, bisDatum, max = 240) {
   }
   return out;
 }
-// Belege im Papierkorb zählen nirgends mit (Kennzahlen, fällige Abrechnungen) – für die Nummernvergabe aber weiterhin (belegteNummern)
+// Belege im Papierkorb zählen nirgends mit (Kennzahlen, fällige Abrechnungen) – für die Nummernvergabe aber weiterhin: sie behalten ihre Nummer (belegteNummern)
 export const geloescht = b => !!(b && b.entfernt && (!b.wiederhergestellt || b.entfernt > b.wiederhergestellt));
 const belegZaehlt = r => r.art !== 'storno' && !r.storniertDurch && !geloescht(r);
 export function vertragAbgerechnet(c, v, p) {
