@@ -1,11 +1,10 @@
 // Gemeinsame Teile für Beleg-Seiten: Papier-Vorschau (aus derselben Ansicht wie das PDF), Belegliste
 import { html, Icon, useState, useEffect, useRef, geheZu, euro, datum, datumKurz } from '../kern.js';
-import { StatusBadge, Leer, Hinweis, bestaetigen, hinweisDialog, toast, fehlerToast, haptik } from '../ui.js';
+import { StatusBadge, Leer, Hinweis, toast, fehlerToast, haptik } from '../ui.js';
 import { ctx } from '../zustand.js';
 import * as G from '../geschaeft.js';
 import * as A from '../aktionen.js';
 import { pdfArt, ART_TEXT } from '../original.js';
-import { rechnungEntfernenFragen } from './papierkorb.js';
 const L = globalThis.Logik;
 
 // PDF eines Belegs teilen / ansehen / herunterladen (Original bzw. gesicherte Rekonstruktion aus dem Speicher, sonst neu erzeugt)
@@ -13,7 +12,7 @@ export function pdfMachen(typ, b, was) {
   return A.pdfDatei(typ, b).then(d => (was === 'teilen' ? A.teilen(d, b.nr || 'Entwurf') : was === 'oeffnen' ? A.oeffnen(d) : A.herunterladen(d)))
     .catch(e => fehlerToast(e, 'PDF'));
 }
-// Welche PDF-Fassung liegt vor? Original nur, wenn beim Festschreiben gespeichert – sonst ausdrücklich „Rekonstruktion“.
+// Welche PDF-Fassung liegt vor? Original nur, wenn beim Speichern abgelegt – sonst ausdrücklich „Rekonstruktion“.
 export function PdfFassung({ b }) {
   const art = pdfArt(b);
   if (art === 'entwurf') return null;
@@ -72,44 +71,27 @@ function ZahlungsBlock({ z }) {
   </section>`;
 }
 
-/* ---------- Entwurf löschen (gemeinsam für Wischgeste, Papierkorb in der Tabelle und Editor) ----------
-   Nur echte Entwürfe: festgeschriebene Belege (mit Nummer) und vorgemerkte Entwürfe werden nie gelöscht –
-   zusätzlich prüft A.entwurfLoeschen das noch einmal am gespeicherten Stand. */
-export const loeschbar = b => !!b && !b.nr && !b.festschreibenAngefordert;
-// Angebote: jedes Angebot (alle Status, auch Entwürfe) kann in den Papierkorb – nicht endgültig gelöscht, jederzeit wiederherstellbar
-export const entfernbar = (typ, b, c) => typ === 'ANG' && !!b && !A.angebotEntfernbar(c, b);
-export async function angebotEntfernenFragen(a, vorher) {
-  const c = ctx();
-  const grund = A.angebotEntfernbar(c, a);
-  if (grund) { hinweisDialog('Verschieben nicht möglich', grund); return false; }
-  const name = (a.kunde || {}).name || ((c.kunden || []).find(x => x.id === a.kundeId) || {}).name;
-  const hinweise = A.angebotHinweise(c, a);
-  const titel = (a.nr ? 'Angebot ' + a.nr : 'Angebotsentwurf') + ' in den Papierkorb?';
-  const ok = await bestaetigen(titel, html`<div class="stack eng"><p>Das Angebot${name ? html` für <b>${name}</b>` : ''} verschwindet aus allen Listen – auf allen Geräten.</p>
-    ${hinweise.length > 0 && html`<${Hinweis} ton="warn">${hinweise.map(h => html`<div>${h}</div>`)}<div>Es bleibt im Papierkorb mit Inhalt, Nummer, Status und Verknüpfungen vollständig nachvollziehbar.</div><//>`}
-    <p class="small muted">Nicht endgültig gelöscht: Unter „Angebote → Papierkorb“ lässt es sich jederzeit wiederherstellen.${a.nr ? ' Die Nummer ' + a.nr + ' bleibt vergeben und wird nicht erneut verwendet.' : ''}</p></div>`,
-    { ok: 'In den Papierkorb', gefahr: true });
-  if (!ok) return false;
+/* ---------- Löschen (v3.3): jede Rechnung und jedes Angebot, überall gleich ----------
+   Ein Tipp verschiebt in den Papierkorb – ohne Rückfrage, mit „Rückgängig“ in der Meldung (wie Apple Mail). Endgültig gelöscht
+   wird erst im Papierkorb, dort mit klarer Bestätigung. */
+export const loeschbar = b => !!b && !A.imPapierkorb(b);
+export const entfernbar = (typ, b) => loeschbar(b);
+const belegTitel = (typ, b) => (typ === 'RE' ? (b.nr ? 'Rechnung ' + b.nr : 'Rechnungsentwurf') : (b.nr ? 'Angebot ' + b.nr : 'Angebotsentwurf'));
+export async function inPapierkorbVerschieben(typ, b, vorher) {
+  if (!b) return false;
   try {
     if (vorher) await vorher();
-    await A.angebotEntfernen(a.id);
-    toast((a.nr ? 'Angebot ' + a.nr : 'Angebotsentwurf') + ' im Papierkorb', { icon: 'trash-2', dauer: 8000,
-      aktion: { text: 'Rückgängig', f: () => A.angebotWiederherstellen(a.id).then(() => toast('Wiederhergestellt')).catch(fehlerToast) } });
+    await A.inPapierkorb(typ, b.id);
+    haptik('leicht');
+    toast(belegTitel(typ, b) + ' im Papierkorb', { icon: 'trash-2', dauer: 7000,
+      aktion: { text: 'Rückgängig', f: () => A.wiederherstellen(typ, b.id).then(() => toast('Wiederhergestellt', { icon: 'archive-restore' })).catch(fehlerToast) } });
     return true;
   } catch (e) { fehlerToast(e); return false; }
 }
-export async function entwurfLoeschenFragen(typ, b, vorher) {
-  if (!b) return false;
-  if (typ === 'ANG') return angebotEntfernenFragen(b, vorher);   // Angebotsentwürfe kommen ebenfalls in den Papierkorb
-  if (b.nr) { toast('Festgeschriebene Belege können nicht gelöscht werden.', { ton: 'fehler' }); return false; }
-  if (b.festschreibenAngefordert) { hinweisDialog('Löschen nicht möglich', 'Der Entwurf ist zum Festschreiben vorgemerkt. Bitte zuerst im Entwurf die Vormerkung aufheben.'); return false; }
-  const k = (ctx().kunden || []).find(x => x.id === b.kundeId);
-  const was = typ === 'RE' ? 'Rechnungsentwurf' : 'Angebotsentwurf';
-  const ok = await bestaetigen(was + ' löschen?', html`<p>${k ? html`Der ${was} für <b>${k.name}</b> wird` : html`Der ${was} wird`} endgültig entfernt. Festgeschriebene Rechnungen und Angebote sind davon nie betroffen.</p>`, { ok: 'Löschen', gefahr: true });
-  if (!ok) return false;
-  try { if (vorher) await vorher(); await A.entwurfLoeschen(typ, b.id); toast('Entwurf gelöscht', { icon: 'trash-2' }); return true; }
-  catch (e) { fehlerToast(e); return false; }
-}
+// Kompatibel zu den bisherigen Aufrufen
+export const angebotEntfernenFragen = (a, vorher) => inPapierkorbVerschieben('ANG', a, vorher);
+export const entwurfLoeschenFragen = (typ, b, vorher) => inPapierkorbVerschieben(typ, b, vorher);
+export const rechnungEntfernenFragen = (r, vorher) => inPapierkorbVerschieben('RE', r, vorher);
 
 /* ---------- Wischgeste (wie Apple Mail): Zeile nach links ziehen → Papierkorb ----------
    Senkrechtes Scrollen bleibt beim Browser (touch-action: pan-y). Erst eine eindeutig waagerechte Bewegung
@@ -183,21 +165,21 @@ export function BelegListe({ typ, zeilen, c, leer, kompakt }) {
   const info = b => typ === 'RE' ? G.reInfo(c, b) : G.angInfo(c, b);
   // Anzeige wie im PDF: Platzhalter [Monat]/[Monatsname] aufgelöst (nur Darstellung, gespeicherter Text bleibt unverändert)
   const posText = b => { const t = (G.aktivePos(b)[0] || {}).text || ''; if (!/\[Monat/.test(t)) return t; return typ === 'RE' ? L.platzhalterRechnung(t, b.von || b.datum || L.heute()) : L.platzhalterAngebot(t); };
-  const kannWeg = b => (typ === 'ANG' ? entfernbar(typ, b, c) : loeschbar(b) || (!!b.nr && !A.rechnungEntfernbar(c, b)));
+  const kannWeg = loeschbar;
   const mitLoeschen = !kompakt && zeilen.some(kannWeg);
-  const loeschen = b => (typ === 'ANG' ? angebotEntfernenFragen(b) : b.nr ? rechnungEntfernenFragen(b) : entwurfLoeschenFragen(typ, b));
-  const wegText = b => (typ === 'ANG' || (b && b.nr) ? 'In den Papierkorb: ' : 'Entwurf löschen: ');
+  const loeschen = b => inPapierkorbVerschieben(typ, b);
+  const wegText = () => 'Löschen: ';
   return html`
     <div class="tabelle-wrap nur-desktop"><table class=${'tabelle' + (kompakt ? ' kompakt' : '')}>
       <thead><tr><th>Nummer</th><th>${kompakt ? 'Objekt / Leistung' : 'Kunde / Leistung'}</th><th>Datum</th>${kompakt ? '' : typ === 'RE' ? html`<th class="spalte-neben">Fällig</th>` : html`<th class="spalte-neben">Gültig bis</th>`}<th class="rechts">Betrag</th>${typ === 'RE' && !kompakt && html`<th class="rechts spalte-neben">Offen</th>`}<th>Status</th>${mitLoeschen && html`<th class="aktion-zelle"><span class="sr-only">Aktionen</span></th>`}</tr></thead>
       <tbody>${zeilen.map(b => { const i = info(b); const v = typ === 'RE' ? G.rechnungVoll(c, b) : G.angebotVoll(c, b); return html`<tr class="klickbar" key=${b.id} onClick=${() => geheZu(pfad + b.id)}>
-        <td class="nowrap"><span class="primaer num">${b.nr || html`<span class="muted">Entwurf</span>`}</span>${b.nr && html` <span class="subtle" title="festgeschrieben"><${Icon} n="lock" cls="klein" /></span>`}${b.historisch && html` <span class="micro subtle">importiert</span>`}</td>
+        <td class="nowrap"><span class="primaer num">${b.nr || html`<span class="muted">Entwurf</span>`}</span>${b.historisch && html` <span class="micro subtle">importiert</span>`}</td>
         <td class="spalte-text">${kompakt ? html`<div class="truncate">${b.objekt || posText(b) || '–'}</div>` : html`<div class="primaer truncate">${i.kunde.name || html`<span class="muted">Kein Kunde</span>`}</div><div class="sekundaer truncate">${b.objekt || posText(b)}</div>`}</td>
         <td class="muted nowrap num">${datum(b.datum)}</td>${!kompakt && html`<td class="muted nowrap num spalte-neben">${typ === 'RE' ? (b.nr && b.art !== 'storno' ? datum(v.faellig) : '–') : datum(v.gueltigBis)}</td>`}
         <td class="rechts num nowrap">${typ === 'RE' ? euro(i.gesamt) : i.hauptText}</td>
         ${typ === 'RE' && !kompakt && html`<td class="rechts num spalte-neben">${i.offen > 0 ? html`<span class="medium">${euro(i.offen)}</span>` : html`<span class="subtle">–</span>`}</td>`}
         <td><${StatusBadge} s=${i.status} /></td>
-        ${mitLoeschen && html`<td class="aktion-zelle">${kannWeg(b) && html`<button class="btn ghost icon-only sm zeile-loeschen" aria-label=${wegText(b) + (i.kunde.name || 'ohne Kunde')} title=${typ === 'ANG' || b.nr ? 'In den Papierkorb' : 'Entwurf löschen'}
+        ${mitLoeschen && html`<td class="aktion-zelle">${kannWeg(b) && html`<button class="btn ghost icon-only sm zeile-loeschen" aria-label=${wegText(b) + (i.kunde.name || 'ohne Kunde')} title="Löschen (in den Papierkorb)"
           onClick=${e => { e.stopPropagation(); loeschen(b); }}><${Icon} n="trash-2" cls="klein" /></button>`}</td>`}</tr>`; })}</tbody></table></div>
     <div class="liste nur-mobil">${zeilen.map(b => { const i = info(b);
       const inhalt = html`<div class="grow"><div class="titel truncate">${i.kunde.name || 'Kein Kunde'}</div><div class="unter truncate num">${b.nr || 'Entwurf'} · ${datumKurz(b.datum)}${b.objekt ? ' · ' + b.objekt : ''}</div></div>

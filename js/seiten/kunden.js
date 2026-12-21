@@ -64,7 +64,7 @@ export function objektDialog(o, titel) {
       <div class="raster-2"><${Text} label="PLZ" wert=${w.plz} setze=${x => s({ plz: x })} extra=${{ inputmode: 'numeric' }} /><${Text} label="Ort" wert=${w.ort} setze=${x => s({ ort: x })} /></div>
       <div class="raster-2"><${Zahl} label="Fläche (optional)" einheit="m²" stellen="auto" wert=${w.flaeche} setze=${x => s({ flaeche: x })} /><${Text} label="Zugang / Schlüssel (optional)" wert=${w.zugang} setze=${x => s({ zugang: x })} /></div>
       <${Bereich} label="Hinweis (intern)" zeilen=${2} wert=${w.hinweis} setze=${x => s({ hinweis: x })} />
-      <p class="micro muted">Die Objektangabe (Bezeichnung, Anschrift) erscheint auf Angeboten und Rechnungen. Bereits festgeschriebene Belege bleiben unverändert.</p>
+      <p class="micro muted">Die Objektangabe (Bezeichnung, Anschrift) erscheint auf Angeboten und Rechnungen. Bereits gespeicherte Belege bleiben unverändert, bis sie bearbeitet werden.</p>
     </div>`,
     knoepfe: [{ text: 'Abbrechen', wert: null }, { text: 'Übernehmen', wert: 'werte', art: 'primary', pruefe: w => !!(String(w.bezeichnung || '').trim() || String(w.strasse || '').trim()) }],
   });
@@ -115,7 +115,7 @@ function KundeSeiteInhalt({ id }) {
   const objektBearbeiten = async o => { const n = await objektDialog(o); if (n) setze(a => ({ objekte: a.objekte.map(x => x.id === o.id ? n : x) })); };
   const objektWeg = async o => {
     const benutzt = [...c.rechnungen, ...c.angebote, ...c.vertraege].some(b => b.objektId === o.id && (!b.nr || b.vertragId === undefined));
-    if (!await bestaetigen('Objekt entfernen?', benutzt ? 'Das Objekt wird in Belegen oder Verträgen verwendet. Festgeschriebene Belege behalten ihre Objektangabe. Trotzdem entfernen?' : `„${G.objektText(o)}“ entfernen?`, { ok: 'Entfernen', gefahr: true })) return;
+    if (!await bestaetigen('Objekt entfernen?', benutzt ? 'Das Objekt wird in Belegen oder Verträgen verwendet. Gespeicherte Belege behalten ihre Objektangabe. Trotzdem entfernen?' : `„${G.objektText(o)}“ entfernen?`, { ok: 'Entfernen', gefahr: true })) return;
     setze(a => ({ objekte: a.objekte.filter(x => x.id !== o.id) }));
   };
   const apNeu = async () => { const a = await ansprechpartnerDialog({ id: G.uid(), name: '', funktion: '', tel: '', mail: '', notiz: '' }); if (a) setze(x => ({ ansprechpartner: [...(x.ansprechpartner || []), a] })); };
@@ -191,7 +191,7 @@ function KundeSeiteInhalt({ id }) {
           <datalist id="kundenarten">${ARTEN.map(a => html`<option value=${a} />`)}</datalist>
         </div>
       <//>
-      <p class="micro muted">Änderungen werden automatisch gespeichert. Festgeschriebene Belege behalten die Anschrift zum Zeitpunkt des Festschreibens.</p>
+      <p class="micro muted">Änderungen werden automatisch gespeichert. Gespeicherte Belege behalten die Anschrift zum Zeitpunkt des Speicherns.</p>
     </div>`}
 
     ${tab === 'objekte' && html`<div class="objekt-karten">

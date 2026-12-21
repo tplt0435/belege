@@ -1,5 +1,5 @@
 // Geschäftsvorgänge der Oberfläche. Jede Funktion speichert dauerhaft (lokal) – der Abgleich folgt automatisch.
-// Vorgänge mit Nummernvergabe (Festschreiben, Storno, Zurücknehmen) laufen über sync.vorgang:
+// Vorgänge mit Nummernvergabe (Speichern, intern „festschreiben“) laufen über sync.vorgang:
 // mit Abgleich auf dem zentralen Stand (eindeutige Nummern), sonst lokal in einem Schreibvorgang.
 import * as DB from './speicher.js';
 import * as Sync from './sync.js';
@@ -47,19 +47,17 @@ export function neueLeistung() {
 /* ---------- Entwürfe ---------- */
 export async function entwurfSpeichern(typ, b) {
   const alt = await DB.hole(STORE[typ], b.id);
-  if (alt && alt.nr) throw new Error('Der Beleg ' + alt.nr + ' ist festgeschrieben und kann nicht mehr geändert werden.');
+  if (alt && alt.nr) throw new Error('Der Beleg ' + alt.nr + ' ist bereits gespeichert. Änderungen bitte über „Bearbeiten“.');
   if (alt && alt.festschreibenAngefordert && !b.festschreibenAngefordert) b = { ...b, festschreibenAngefordert: alt.festschreibenAngefordert };
   return speichern(STORE[typ], b);
 }
+// Nur für leere, nie ausgefüllte Entwürfe (beim Verlassen des Editors) – alles andere geht über den Papierkorb
 export async function entwurfLoeschen(typ, id, opt = {}) {
   const alt = await DB.hole(STORE[typ], id);
   if (!alt) return;
-  if (alt.nr) throw new Error('Festgeschriebene Belege können nicht gelöscht werden.');
-  if (alt.festschreibenAngefordert) throw new Error('Der Entwurf ist zum Festschreiben vorgemerkt. Bitte zuerst die Vormerkung aufheben.');
-  if (opt.still) return DB.loesche(STORE[typ], id);   // leerer, nie benutzter Entwurf: ohne Eintrag im Löschregister
-  const reg = M.loeschRegister(await DB.meta('geloescht'));
-  reg[M.loeschSchluessel(STORE[typ], id)] = { z: jetzt(), nr: null };
-  await DB.schreiben([{ s: STORE[typ], id, loeschen: true }, { meta: 'geloescht', wert: reg }]);
+  if (alt.nr) throw new Error('Gespeicherte Belege werden in den Papierkorb verschoben.');
+  if (opt.still) return DB.loesche(STORE[typ], id);
+  return inPapierkorb(typ, id);
 }
 export async function neuerEntwurf(typ, vorlage) {
   const b = vorlage || G.neuerBeleg(typ);
@@ -67,123 +65,87 @@ export async function neuerEntwurf(typ, vorlage) {
   return b;
 }
 
-/* ---------- Papierkorb für Angebote (v2.4) ----------
-   Jedes Angebot – Entwurf, offen, angenommen, abgelehnt, abgelaufen – kann in den Papierkorb verschoben und wiederhergestellt
-   werden. Es bleibt dabei vollständig gespeichert (Inhalt, Nummer, Status, Verknüpfungen, Original-PDF), in Abgleich und Backup.
-   Markierung: Zeitstempel „entfernt“ / „wiederhergestellt“ (siehe merge.js) – ältere Datenstände können sie nicht verlieren.
-   Endgültig gelöscht werden können nur Entwürfe im Papierkorb; festgeschriebene Angebote nie (Nummern bleiben nachvollziehbar). */
+/* ---------- Papierkorb (v3.3): jede Rechnung und jedes Angebot ----------
+   Löschen verschiebt immer zuerst in den Papierkorb – Entwurf oder gespeichert, jeder Status. Der Beleg bleibt dabei vollständig
+   erhalten (Inhalt, Nummer, Zahlungen, Original-PDF) und wird mit abgeglichen und gesichert.
+   Markierung: Zeitstempel „entfernt“ / „wiederhergestellt“ (merge.js) – je Zeitstempel gilt der jüngste Wert, ein älterer
+   Datenstand kann eine Markierung nie verlieren. Endgültig löschen: einzeln oder „Papierkorb leeren“, mit Eintrag im
+   Löschregister „geloescht“, damit weder ein anderes Gerät noch ein älteres Backup den Beleg zurückbringt. */
 export const imPapierkorb = b => M.imPapierkorb(b);
-// Sperrgrund ('' = möglich). Nur ein zum Festschreiben vorgemerkter Entwurf wartet auf die Nummernvergabe und bleibt gesperrt.
-export function angebotEntfernbar(c, a) {
-  if (!a) return 'Angebot nicht gefunden.';
-  if (M.imPapierkorb(a)) return 'Das Angebot liegt bereits im Papierkorb.';
-  if (!a.nr && a.festschreibenAngefordert) return 'Der Entwurf ist zum Festschreiben vorgemerkt. Bitte zuerst die Vormerkung aufheben.';
-  return '';
-}
-// Hinweise für die Sicherheitsabfrage (Verknüpfungen, Status) – sperren nichts
-export function angebotHinweise(c, a) {
-  const h = [];
-  const re = c.rechnungen.filter(r => a.nr && r.angebotNr === a.nr).map(r => r.nr || 'Entwurf');
-  const ve = c.vertraege.filter(v => a.nr && v.angebotNr === a.nr).map(v => v.nr || 'ohne Nummer');
-  if (a.status === 'Angenommen') h.push('Das Angebot ist angenommen.');
-  if (a.versendet) h.push('Das Angebot ist als versendet markiert.');
-  if (re.length) h.push('Rechnung ' + re.join(', ') + ' bezieht sich darauf.');
-  if (ve.length) h.push('Vertrag ' + ve.join(', ') + ' bezieht sich darauf.');
-  return h;
-}
 const geraetName = () => { const k = Sync.konfiguration(); return (k && k.geraet) || Sync.geraetVorschlag(); };
 const spaeter = (t, als) => (als && t <= als ? new Date(Date.parse(als) + 1).toISOString() : t);   // immer nach dem Vergleichswert
-export async function angebotEntfernen(id) {
-  const a = await DB.hole('angebote', id);
-  const grund = angebotEntfernbar(ctx(), a);
-  if (grund) throw new Error(grund);
-  return belegAendern('ANG', id, x => {
+const statusText = (typ, x) => typ === 'RE' ? (x.nr ? (x.art === 'storno' ? 'Stornorechnung' : x.storniertDurch ? 'Storniert' : L.rechnungStatus(G.rechnungVoll(ctx(), x), G.reSumme(ctx(), x).gesamt)) : 'Entwurf')
+  : (x.nr ? L.angebotStatus(x) : 'Entwurf');
+async function belegAendern(typ, id, f) {
+  const b = await DB.hole(STORE[typ], id);
+  if (!b) throw new Error('Beleg nicht gefunden');
+  const neu = G.klon(b); f(neu); neu.geaendert = jetzt();
+  await DB.speichere(STORE[typ], neu);
+  return neu;
+}
+export async function inPapierkorb(typ, id) {
+  const b = await DB.hole(STORE[typ], id);
+  if (!b) throw new Error('Beleg nicht gefunden.');
+  if (M.imPapierkorb(b)) return b;
+  let st = '';
+  try { st = statusText(typ, b); } catch (e) { st = b.nr ? 'Gespeichert' : 'Entwurf'; }
+  return belegAendern(typ, id, x => {
     x.entfernt = spaeter(jetzt(), x.wiederhergestellt);
     x.entferntGeraet = geraetName();
-    x.entferntStatus = x.nr ? L.angebotStatus(x) : 'Entwurf';
+    x.entferntStatus = st;
+    if (!x.nr) { x.festschreibenAngefordert = null; x.festschreibenFehler = null; }   // eine offene Nummernanforderung entfällt
   });
 }
-export async function angebotWiederherstellen(id) {
-  return belegAendern('ANG', id, x => { if (x.entfernt) x.wiederhergestellt = spaeter(jetzt(), x.entfernt); });
-}
-/* ---------- Papierkorb für Rechnungen (v3.2): Stornorechnungen und stornierte Rechnungen ----------
-   Ein Storno-Paar (Rechnung + Stornorechnung) ist buchhalterisch abgeschlossen und darf aus der aktiven Ansicht verschwinden.
-   Beide Belege bleiben unverändert gespeichert (Nummern, Vermerk „storniert durch“, Original-PDF) – in Abgleich und Backup. */
-export const stornoPartner = (c, r) => !r ? null : r.art === 'storno' ? c.rechnungen.find(x => x.nr && x.nr === r.stornoVon) || null
-  : r.storniertDurch ? c.rechnungen.find(x => x.nr && x.nr === r.storniertDurch) || null : null;
-export function rechnungEntfernbar(c, r) {
-  if (!r) return 'Rechnung nicht gefunden.';
-  if (M.imPapierkorb(r)) return 'Die Rechnung liegt bereits im Papierkorb.';
-  if (!r.nr) return 'Entwürfe werden direkt gelöscht.';
-  if (r.art !== 'storno' && !r.storniertDurch) return 'Nur Stornorechnungen und stornierte Rechnungen können in den Papierkorb. Offene oder bezahlte Rechnungen bleiben sichtbar.';
-  return '';
-}
-const markieren = x => { x.entfernt = spaeter(jetzt(), x.wiederhergestellt); x.entferntGeraet = geraetName(); x.entferntStatus = x.art === 'storno' ? 'Stornorechnung' : 'Storniert'; };
-export async function rechnungEntfernen(id, opt = {}) {
-  const c = ctx();
-  const r = await DB.hole('rechnungen', id);
-  const grund = rechnungEntfernbar(c, r);
-  if (grund) throw new Error(grund);
-  const ids = [id];
-  const p = opt.mitPartner ? stornoPartner(c, r) : null;
-  if (p && !M.imPapierkorb(p)) ids.push(p.id);
-  const ae = [];
-  for (const i of ids) { const x = G.klon(await DB.hole('rechnungen', i)); markieren(x); x.geaendert = jetzt(); ae.push({ s: 'rechnungen', obj: x }); }
-  await DB.schreiben(ae);
-  return ids;
-}
-export async function rechnungWiederherstellen(id, opt = {}) {
-  const ids = [id];
-  if (opt.mitPartner) { const r = await DB.hole('rechnungen', id); const p = stornoPartner(ctx(), r); if (p && M.imPapierkorb(p)) ids.push(p.id); }
-  const ae = [];
-  for (const i of ids) { const x = G.klon(await DB.hole('rechnungen', i)); if (x.entfernt) x.wiederhergestellt = spaeter(jetzt(), x.entfernt); x.geaendert = jetzt(); ae.push({ s: 'rechnungen', obj: x }); }
-  await DB.schreiben(ae);
-  return ids;
-}
+export const wiederherstellen = (typ, id) => belegAendern(typ, id, x => { if (x.entfernt) x.wiederhergestellt = spaeter(jetzt(), x.entfernt); });
+// Kompatibel zu v2.4/v3.2
+export const angebotEntfernen = id => inPapierkorb('ANG', id);
+export const angebotWiederherstellen = id => wiederherstellen('ANG', id);
+export const rechnungEntfernen = async id => { await inPapierkorb('RE', id); return [id]; };
+export const rechnungWiederherstellen = async id => { await wiederherstellen('RE', id); return [id]; };
 
-/* ---------- Endgültig löschen (v3.2) ----------
-   Möglich nur für Belege im Papierkorb, die keiner Aufbewahrungspflicht (mehr) unterliegen: Entwürfe jederzeit, festgeschriebene
-   Belege erst nach Ablauf der Frist (siehe merge.js › aufbewahrtBis). Jede endgültige Löschung kommt ins Register „geloescht“,
-   damit Abgleich und Backups den Beleg nie wieder anlegen. Die Nummer bleibt im Nummernregister vergeben. */
+/* Endgültig löschen: nur aus dem Papierkorb, keine weiteren Sperren. Die Nummer bleibt im Nummernregister vergeben (wird nie
+   erneut verwendet). Die zugehörigen PDF-Dateien (Original, frühere Fassungen, gesicherte Rekonstruktion) werden auf diesem
+   Gerät mit entfernt. Hinweis zur Aufbewahrungsfrist nur zur Information (merge.js › nochAufbewahren). */
+export const endgueltigLoeschbar = b => M.endgueltigLoeschbar(b);
+export const nochAufbewahren = b => M.nochAufbewahren(b, L.heute());
 export const aufbewahrtBis = b => M.aufbewahrtBis(b);
-export const endgueltigLoeschbar = b => M.endgueltigLoeschbar(b, L.heute());
-const STORE_VON = { RE: 'rechnungen', ANG: 'angebote' };
-function sperrText(typ, b) {
-  const was = typ === 'RE' ? (b.art === 'storno' ? 'Stornorechnungen' : 'Rechnungen') : 'Angebote';
-  return 'Festgeschriebene ' + was + ' unterliegen der Aufbewahrungspflicht und werden erst nach dem ' + M.aufbewahrtBis(b).split('-').reverse().join('.') + ' endgültig gelöscht – bis dahin bleiben sie im Papierkorb nachvollziehbar.';
-}
+const dateiIdsVon = b => [b.original, b.rekonstruktion, ...(b.vorFassungen || []).flatMap(f => [f.original, f.rekonstruktion])].filter(Boolean).map(r => r.id);
 async function loeschenMitRegister(liste) {
   const reg = M.loeschRegister(await DB.meta('geloescht'));
   const ae = [];
-  for (const [s, b] of liste) { reg[M.loeschSchluessel(s, b.id)] = { z: jetzt(), nr: b.nr || null, endgueltig: true }; ae.push({ s, id: b.id, loeschen: true }); }
+  for (const [s, b] of liste) { reg[M.loeschSchluessel(s, b.id)] = { z: jetzt(), nr: b.nr || null, endgueltig: true, dateien: dateiIdsVon(b).concat(b.dateiId || []) }; ae.push({ s, id: b.id, loeschen: true }); }   // v3.3: „dateien“ → PDFs auf allen Geräten und zentral aufräumen
   ae.push({ meta: 'geloescht', wert: reg });
-  await DB.schreiben(ae, { endgueltig: L.heute() });
+  await DB.schreiben(ae, { endgueltig: true });
+  // PDF-Dateien ohne verbleibenden Verweis aufräumen (nach dem Löschen – schlägt das fehl, bleibt höchstens eine unbenutzte Datei liegen)
+  try {
+    const st = await DB.stand();
+    const noch = new Set([...Object.values(st.rechnungen || {}), ...Object.values(st.angebote || {})].flatMap(x => dateiIdsVon(x).concat(x.dateiId || [])));
+    const weg = liste.flatMap(([, b]) => dateiIdsVon(b)).filter(id => !noch.has(id));
+    if (weg.length) await DB.tx(['dateien'], 'readwrite', t => { for (const id of weg) t.objectStore('dateien').delete(id); });
+  } catch (e) { console.warn('PDF aufräumen', e); }
 }
 export async function endgueltigLoeschen(typ, id) {
-  const b = await DB.hole(STORE_VON[typ], id);
+  const b = await DB.hole(STORE[typ], id);
   if (!b) return;
-  if (!M.imPapierkorb(b)) throw new Error('Nur Belege im Papierkorb können endgültig gelöscht werden.');
-  if (!endgueltigLoeschbar(b)) throw new Error(sperrText(typ, b));
-  await loeschenMitRegister([[STORE_VON[typ], b]]);
+  if (!M.imPapierkorb(b)) throw new Error('Bitte den Beleg zuerst in den Papierkorb verschieben.');
+  await loeschenMitRegister([[STORE[typ], b]]);
 }
-// Kompatibel zu v2.4
 export const angebotEndgueltigLoeschen = id => endgueltigLoeschen('ANG', id);
-// Papierkorb-Inhalt mit Einteilung (löschbar / geschützt)
 export async function papierkorbInhalt() {
   const st = await DB.stand();
   const l = [...Object.values(st.rechnungen || {}).map(b => ({ typ: 'RE', b })), ...Object.values(st.angebote || {}).map(b => ({ typ: 'ANG', b }))].filter(x => M.imPapierkorb(x.b));
-  return { loeschbar: l.filter(x => endgueltigLoeschbar(x.b)), geschuetzt: l.filter(x => !endgueltigLoeschbar(x.b)) };
+  return { loeschbar: l, geschuetzt: [] };
 }
-// Papierkorb leeren: alle endgültig löschbaren Belege in EINEM Vorgang; geschützte bleiben unverändert liegen
+// Papierkorb leeren: alle Belege im Papierkorb in EINEM Vorgang endgültig löschen
 export async function papierkorbLeeren() {
-  const { loeschbar, geschuetzt } = await papierkorbInhalt();
-  if (loeschbar.length) await loeschenMitRegister(loeschbar.map(x => [STORE_VON[x.typ], x.b]));
-  return { geloescht: loeschbar.length, geschuetzt: geschuetzt.length };
+  const { loeschbar } = await papierkorbInhalt();
+  if (loeschbar.length) await loeschenMitRegister(loeschbar.map(x => [STORE[x.typ], x.b]));
+  return { geloescht: loeschbar.length, geschuetzt: 0 };
 }
 /* Einzelne Angebote aus einem Backup bzw. Sicherungspunkt wiederherstellen, ohne den übrigen Datenbestand zu verändern.
    • fehlt im aktuellen Stand → wird hinzugefügt (mit seinen PDF-Dateien aus dem Backup) und ist sichtbar
    • vorhanden und im Papierkorb → wird wiederhergestellt
-   • festgeschriebener Inhalt wird nie überschrieben; ein abweichender Entwurf kommt als Kopie hinzu
+   • gespeicherter Inhalt (gleiche oder höhere Fassung) wird nie überschrieben; ein abweichender Entwurf kommt als Kopie hinzu
    Rückgabe: Liste { nr, ergebnis } */
 export async function angeboteAusStandWiederherstellen(angebote, dateien, quelle) {
   const out = [];
@@ -218,8 +180,9 @@ export async function angeboteAusStandWiederherstellen(angebote, dateien, quelle
   return out;
 }
 
-/* ---------- Festschreiben ----------
-   Ergebnis: { nr } | { vorgemerkt: true } (ohne Verbindung: wird beim nächsten Abgleich automatisch festgeschrieben) */
+/* ---------- Speichern (intern „festschreiben“): Nummer vergeben, Original-PDF ablegen ----------
+   Ergebnis: { nr } | { vorgemerkt: true } (ohne Verbindung mit eingerichtetem Abgleich: die Nummer wird beim nächsten
+   Abgleich vergeben, damit sie auf allen Geräten eindeutig bleibt) */
 const istVerbindungsfehler = e => e instanceof Sync.OfflineFehler || (e && e.art && ['offline', 'limit', 'unbekannt', 'zugang', 'recht', 'nichtgefunden'].includes(e.art));
 export async function festschreiben(typ, id) {
   try {
@@ -238,6 +201,31 @@ export async function vormerkungAufheben(typ, id) {
   if (!b || b.nr) return;
   await speichern(STORE[typ], { ...b, festschreibenAngefordert: null, festschreibenFehler: null });
 }
+/* ---------- Gespeicherte Belege bearbeiten (v3.3) ----------
+   Der Arbeitsstand liegt nur auf diesem Gerät (Speicher „lokal“, wird nicht abgeglichen) – erst „Speichern“ erzeugt die neue
+   Fassung, die abgeglichen wird. So entsteht nie ein halb bearbeiteter Beleg auf dem anderen Gerät. */
+const bearbKey = (typ, id) => 'bearbeitung:' + typ + ':' + id;
+export async function bearbeitungHolen(typ, id) { return DB.lokal(bearbKey(typ, id)); }
+export async function bearbeitungStarten(typ, id) {
+  const vorhanden = await DB.lokal(bearbKey(typ, id));
+  if (vorhanden) return vorhanden;
+  const b = await DB.hole(STORE[typ], id);
+  if (!G.bearbeitbar(b)) throw new Error('Dieser Beleg lässt sich hier nicht bearbeiten.');
+  const e = { ...G.bearbeitungsEntwurf(ctx(), b), id, basisFassung: b.fassung || 1, begonnen: jetzt() };
+  await DB.setLokal(bearbKey(typ, id), e);
+  return e;
+}
+export const bearbeitungAblegen = (typ, id, e) => DB.setLokal(bearbKey(typ, id), { ...e, geaendert: jetzt() });
+export const bearbeitungVerwerfen = (typ, id) => DB.setLokal(bearbKey(typ, id), undefined);
+export async function bearbeitungSpeichern(typ, id) {
+  const e = await DB.lokal(bearbKey(typ, id));
+  if (!e) throw new Error('Keine offene Bearbeitung.');
+  const r = await Sync.vorgangLokal(st => G.neueFassungImStand(st, typ, id, e));
+  await DB.setLokal(bearbKey(typ, id), undefined);
+  if (Sync.aktiv()) Sync.abgleichen().catch(() => {});
+  return r;
+}
+
 const verbindungNoetig = e => { if (istVerbindungsfehler(e)) { const f = new Error('Für diesen Vorgang wird eine neue Rechnungsnummer vergeben. Das ist nur mit Verbindung zur zentralen Ablage möglich, damit keine Nummer doppelt vergeben wird. Bitte später erneut versuchen.'); f.offline = true; return f; } return e; };
 export async function stornieren(id) {
   try { return await Sync.vorgang(st => G.stornoImStand(st, id)); } catch (e) { throw verbindungNoetig(e); }
@@ -246,14 +234,7 @@ export async function zuruecknehmen(id) {
   try { return await Sync.vorgang(st => G.zuruecknehmenImStand(st, id)); } catch (e) { throw verbindungNoetig(e); }
 }
 
-/* ---------- Zahlungen / Status (an festgeschriebenen Belegen erlaubt) ---------- */
-async function belegAendern(typ, id, f) {
-  const b = await DB.hole(STORE[typ], id);
-  if (!b) throw new Error('Beleg nicht gefunden');
-  const neu = G.klon(b); f(neu); neu.geaendert = jetzt();
-  await DB.speichere(STORE[typ], neu);
-  return neu;
-}
+/* ---------- Zahlungen / Status (an gespeicherten Belegen ohne neue Fassung) ---------- */
 export const zahlungHinzufuegen = (id, z) => belegAendern('RE', id, r => {
   r.zahlungen = (r.zahlungen || []).concat({ id: G.uid(), datum: z.datum, betrag: L.round2(L.num(z.betrag)), art: z.art || '', notiz: z.notiz || '' });
 });
@@ -287,7 +268,7 @@ export function pdfKontext() {
   const c = ctx();
   return { firma: c.einst.firma, logo: c.logoBytes && c.logo ? { w: c.logo.w, h: c.logo.h, bytes: c.logoBytes } : null };
 }
-// Festgeschriebene Belege: Original-PDF bzw. gesicherte Rekonstruktion aus dem Speicher, sonst Rekonstruktion; Entwürfe: neu erzeugt
+// Gespeicherte Belege: Original-PDF bzw. gesicherte Rekonstruktion aus dem Speicher, sonst Rekonstruktion; Entwürfe: neu erzeugt
 export const pdfDatei = (typ, b) => O.pdfDatei(typ, b, ctx(), pdfKontext(), Sync.dateiHolen);
 export const rekonstruktionenSichern = fortschritt => O.rekonstruktionenSichern((typ, id, f) => belegAendern(typ, id, f), fortschritt);
 export async function teilen(datei, titel) {

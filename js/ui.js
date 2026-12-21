@@ -395,7 +395,7 @@ export function Saeulen({ daten, hoehe = 220, formatY = euro0, formatWert = euro
   const schritt = [100, 250, 500, 1000, 2000, 2500, 5000, 10000, 20000, 50000].find(s => max / s <= 4) || 100000;
   const yMax = Math.ceil(max / schritt) * schritt;
   const w = Math.max(breite - links, 10), band = w / daten.length;
-  const bw = Math.max(6, Math.min(28, band * 0.56));
+  const bw = Math.max(6, Math.min(28, band * 0.56));  // bei schmalen Säulen (iPhone SE, 320 pt) nur der Anfangsbuchstabe – der angetippte Monat zeigt den vollen Namen
   const y = v => oben + (hoehe - oben - unten) * (1 - Math.max(0, v) / yMax);
   const ticks = []; for (let v = 0; v <= yMax; v += schritt) ticks.push(v);
   return html`<div class="diagramm" ref=${ref} style="position:relative" onPointerLeave=${() => setAktiv(null)}>
@@ -407,7 +407,7 @@ export function Saeulen({ daten, hoehe = 220, formatY = euro0, formatWert = euro
         const pfad = hh <= 0 ? '' : `M${x},${y(0)} V${yy + r} Q${x},${yy} ${x + r},${yy} H${x + bw - r} Q${x + bw},${yy} ${x + bw},${yy + r} V${y(0)} Z`;
         return html`<g key=${i}>
           <path d=${pfad} fill=${d.vorlaeufig ? 'var(--chart-1-soft)' : 'var(--chart-1)'} opacity=${aktiv != null && aktiv !== i ? 0.45 : 1} style="transition:opacity var(--dur-fast)" />
-          <text x=${links + band * i + band / 2} y=${hoehe - 8} text-anchor="middle" font-size="11" fill=${aktiv === i ? 'var(--text)' : 'var(--text-subtle)'}>${d.label}</text>
+          <text x=${links + band * i + band / 2} y=${hoehe - 8} text-anchor="middle" font-size="11" fill=${aktiv === i ? 'var(--text)' : 'var(--text-subtle)'}>${band < 24 && aktiv !== i ? d.label.slice(0, 1) : d.label}</text>
           <rect x=${links + band * i} y=${oben} width=${band} height=${hoehe - oben} fill="transparent" onPointerEnter=${() => setAktiv(i)} onPointerDown=${() => setAktiv(i)} />
         </g>`;
       })}

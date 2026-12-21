@@ -8,8 +8,10 @@
 //    wird im Konflikt gespeichert (nichts geht verloren, der Inhaber entscheidet).
 //  • Gelöscht auf einer Seite, geändert auf der anderen → der geänderte Datensatz bleibt erhalten (Konflikt-Hinweis).
 //  • Listen mit IDs (Zahlungen, Objekte, Ansprechpartner) werden elementweise zusammengeführt.
-//  • Festgeschriebene Belege bleiben inhaltlich unverändert (nur Zahlungen, Status usw. dürfen sich ändern)
-//    und werden durch den Abgleich nie gelöscht.
+//  • Gespeicherte Belege (mit Nummer): der Inhalt kommt aus der jüngsten „Fassung“ (v3.3: gespeicherte Belege lassen
+//    sich bearbeiten; jede neue Speicherung erhöht b.fassung). Gleichzeitig auf zwei Geräten bearbeitet → Konflikt,
+//    die zentrale Fassung bleibt, die eigene steht vollständig unter „Abweichungen“.
+//  • Gelöscht wird ein gespeicherter Beleg nur über das Löschregister (Papierkorb → endgültig löschen).
 
 export const DATEN = ['kunden', 'leistungen', 'angebote', 'rechnungen', 'vertraege'];
 const BELEG_ERLAUBT = new Set(['zahlungen', 'storniertDurch', 'status', 'geaendert', 'dateiId', 'dateiName', 'erinnerung', 'notizIntern', 'versendet', 'entfernt', 'wiederhergestellt', 'entferntGeraet', 'entferntStatus', 'rekonstruktion']);
@@ -86,7 +88,8 @@ export function datensatz3(store, basis, lokal, fern, konflikte) {
 
   if ((store === 'rechnungen' || store === 'angebote') && erg) {
     // Welche Seite hat die verbindliche (festgeschriebene) Fassung?
-    const quelle = fern && fern.nr ? fern : (lokal && lokal.nr ? lokal : null);
+    const fass = x => (x && x.nr ? (x.fassung || 1) : 0);
+    const quelle = fass(lokal) > fass(fern) ? lokal : (fern && fern.nr ? fern : (lokal && lokal.nr ? lokal : null));
     if (quelle) {
       const andere = quelle === fern ? lokal : fern;
       for (const f of new Set([...Object.keys(erg), ...Object.keys(quelle)])) {
@@ -103,6 +106,9 @@ export function datensatz3(store, basis, lokal, fern, konflikte) {
         // Konflikte in geschützten Feldern sind damit entschieden
         for (let i = k.length - 1; i >= 0; i--) if (k[i].pfad.length && !BELEG_ERLAUBT.has(k[i].pfad[0])) k.splice(i, 1);
       }
+      // beide Seiten haben seit dem letzten Abgleich unterschiedlich neu gespeichert (gleiche Fassung) → Konflikt melden
+      if (fern && fern.nr && lokal && lokal.nr && fass(lokal) === fass(fern) && fass(lokal) > fass(basis) && !gleich(lokal.festgeschrieben, fern.festgeschrieben))
+        k.push({ pfad: [], art: 'fassung', lokal: klon(lokal), fern: klon(fern), basis: klon(basis) });
       if (fern && fern.nr && lokal && lokal.nr && fern.nr !== lokal.nr) k.push({ pfad: ['nr'], art: 'nummer', lokal: klon(lokal), fern: klon(fern), basis: klon(basis) });
     }
   }
@@ -119,43 +125,54 @@ export function datensatz3(store, basis, lokal, fern, konflikte) {
    Es wächst nur: beim Abgleich und beim Einspielen eines Backups wird es vereinigt (auch mit der Basis), und Datensätze,
    die darin stehen, werden nie wieder angelegt – weder durch einen älteren Stand noch durch ein anderes Gerät. */
 export const loeschSchluessel = (s, id) => s + '/' + id;
-// Register-Einträge: { z, nr, endgueltig?, aufgehoben? }. Vereinigung über alle Stände; frühestes z gilt.
-// Ein „aufgehoben“ (Löschung verworfen, weil der Beleg inzwischen geschützt oder bearbeitet ist) gewinnt immer.
+// Register-Einträge: { z, nr, endgueltig?, aufgehoben? }. Vereinigung über alle Stände: jüngstes z, jüngstes „aufgehoben“.
+// „aufgehoben“ (Löschung verworfen, weil der Beleg auf dem anderen Gerät inzwischen bearbeitet wurde) gilt nur für Löschungen
+// bis zu diesem Zeitpunkt – eine spätere, erneute Löschung desselben Belegs (jüngeres z) ist wieder wirksam.
 export function loeschRegister(...staende) {
   const out = {};
   for (const x of staende) { const w = x && (x.wert || x); if (!w || typeof w !== 'object') continue;
     for (const [k, v] of Object.entries(w)) { if (k === 'id' || k === 'wert' || !v || typeof v !== 'object') continue;
       const a = out[k];
       if (!a) { out[k] = Object.assign({}, v); continue; }
-      const n = Object.assign({}, v.z && (!a.z || v.z < a.z) ? v : a);
+      const n = Object.assign({}, v.z && (!a.z || v.z > a.z) ? v : a);
       const auf = [a.aufgehoben, v.aufgehoben].filter(Boolean).sort().pop();
       if (auf) n.aufgehoben = auf; else delete n.aufgehoben;
       if (a.endgueltig || v.endgueltig) n.endgueltig = true;
+      const dat = [...new Set([...(a.dateien || []), ...(v.dateien || [])])]; if (dat.length) n.dateien = dat; else delete n.dateien;
       out[k] = n; } }
   return out;
 }
-export const loeschAktiv = e => !!(e && !e.aufgehoben);
+export const loeschAktiv = e => !!(e && (!e.aufgehoben || (e.z && e.z > e.aufgehoben)));
 export const heuteLokal = () => { const d = new Date(); return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); };
-// Darf ein Registereintrag angewendet werden? Nie gegen festgeschriebene, noch aufbewahrungspflichtige Belege
-// (auch nicht, wenn ein anderes Gerät den Entwurf inzwischen festgeschrieben hat). Ein normal gelöschter Entwurf
-// (ohne „endgueltig“) gilt nicht, wenn die andere Seite ihn seit dem letzten Abgleich bearbeitet hat – dann
-// entscheidet der übliche Abgleich (mit Hinweis unter „Abweichungen“), wie in v3.1.
-export function loeschungGilt(e, basis, fassungen, heute = heuteLokal()) {
+// Darf ein Registereintrag angewendet werden? (v3.3: jeder Beleg ist löschbar, keine Aufbewahrungssperre mehr)
+// Ja – außer die andere Seite hat den Beleg seit dem letzten gemeinsamen Abgleich verändert (bearbeitet, neu gespeichert,
+// wiederhergestellt, Zahlung erfasst …): dann bleibt er erhalten (Sicherheitsvorrang, nichts geht unbemerkt verloren) und
+// der Eintrag wird als „aufgehoben“ vermerkt. Ohne gemeinsame Basis (Backup einspielen, erster Abgleich) gilt die Löschung immer:
+// ein älterer Datenbestand holt einen endgültig gelöschten Beleg nie zurück.
+export function loeschungGilt(e, basis, fassungen) {
   if (!loeschAktiv(e)) return false;
-  for (const v of fassungen) if (v && v.nr && !endgueltigLoeschbar(v, heute)) return false;
-  if (!e.endgueltig && basis) for (const v of fassungen) if (v && JSON.stringify(v) !== JSON.stringify(basis)) return false;
+  if (!basis) return true;   // kein gemeinsamer Stand (Backup, erster Abgleich): die Löschung gilt
+  if (e.endgueltig) {
+    // Endgültig gelöscht (aus dem Papierkorb): Nur eine bewusste Gegenhandlung auf dem anderen Gerät hält den Beleg –
+    // Wiederherstellen nach dem Löschzeitpunkt oder eine neu gespeicherte Fassung. Sonstige Abweichungen (Dateiabgleich,
+    // Notizen, Zeitstempel) holen ihn nicht zurück.
+    const fb = basis.nr ? (basis.fassung || 1) : 0;
+    for (const v of fassungen) if (v && ((v.wiederhergestellt && v.wiederhergestellt > e.z && !imPapierkorb(v)) || (v.nr ? (v.fassung || 1) : 0) > fb)) return false;
+    return true;
+  }
+  for (const v of fassungen) if (v && JSON.stringify(v) !== JSON.stringify(basis)) return false;
   return true;
 }
-/* Aufbewahrung: festgeschriebene Rechnungen, Stornorechnungen und Angebote bleiben bis zum Ende des 8. Kalenderjahres nach dem
-   Belegdatum endgültig geschützt (§ 147 AO, § 14b UStG – vorsichtig für alle Belegarten mit Nummer, auch nachträglich erfasste).
-   Entwürfe (ohne Nummer) unterliegen keiner Aufbewahrungspflicht. Fehlt das Datum, bleibt der Beleg geschützt. */
+/* Aufbewahrungsfrist (nur noch zur Information): Ende des 8. Kalenderjahres nach dem Belegdatum (§ 147 AO, § 14b UStG).
+   v3.3: Sie sperrt nichts mehr – der Inhaber entscheidet selbst; die App weist beim endgültigen Löschen kurz darauf hin. */
 export const AUFBEWAHRUNG_JAHRE = 8;
 export function aufbewahrtBis(b) {
   if (!b || !b.nr) return null;
   const j = parseInt(String(b.datum || '').slice(0, 4), 10);
   return j > 1900 ? (j + AUFBEWAHRUNG_JAHRE) + '-12-31' : '9999-12-31';
 }
-export const endgueltigLoeschbar = (b, heute) => !!b && imPapierkorb(b) && (!b.nr || aufbewahrtBis(b) < heute);
+export const endgueltigLoeschbar = b => !!b && imPapierkorb(b);
+export const nochAufbewahren = (b, heute = heuteLokal()) => !!(b && b.nr && aufbewahrtBis(b) >= heute);
 
 export const PAPIERKORB_FELDER = ['entfernt', 'wiederhergestellt', 'entferntGeraet', 'entferntStatus'];
 export const imPapierkorb = b => !!(b && b.entfernt && (!b.wiederhergestellt || b.entfernt > b.wiederhergestellt));
