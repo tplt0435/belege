@@ -113,7 +113,7 @@ const dateiIdsVon = b => [b.original, b.rekonstruktion, ...(b.vorFassungen || []
 async function loeschenMitRegister(liste) {
   const reg = M.loeschRegister(await DB.meta('geloescht'));
   const ae = [];
-  for (const [s, b] of liste) { reg[M.loeschSchluessel(s, b.id)] = { z: jetzt(), nr: b.nr || null, endgueltig: true }; ae.push({ s, id: b.id, loeschen: true }); }
+  for (const [s, b] of liste) { reg[M.loeschSchluessel(s, b.id)] = { z: jetzt(), nr: b.nr || null, endgueltig: true, dateien: dateiIdsVon(b).concat(b.dateiId || []) }; ae.push({ s, id: b.id, loeschen: true }); }   // v3.3: „dateien“ → PDFs auf allen Geräten und zentral aufräumen
   ae.push({ meta: 'geloescht', wert: reg });
   await DB.schreiben(ae, { endgueltig: true });
   // PDF-Dateien ohne verbleibenden Verweis aufräumen (nach dem Löschen – schlägt das fehl, bleibt höchstens eine unbenutzte Datei liegen)

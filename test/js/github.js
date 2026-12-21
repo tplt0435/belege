@@ -62,6 +62,10 @@ export function ablage({ owner, repo, token, api }) {
       const r = await anfrage(pfadUrl(pfad), { method: 'PUT', body });
       return r.content.sha;
     },
+    // Datei entfernen (nur wenn sie noch dem Stand „sha“ entspricht) – v3.3: PDFs endgültig gelöschter Belege
+    async entfernen(pfad, sha, nachricht) {
+      await anfrage(pfadUrl(pfad), { method: 'DELETE', body: { message: nachricht || 'Derletal', sha } });
+    },
     // Dateinamen eines Ordners
     async ordner(pfad) {
       const l = await anfrage(pfadUrl(pfad), { leer404: true });

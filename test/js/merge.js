@@ -138,6 +138,7 @@ export function loeschRegister(...staende) {
       const auf = [a.aufgehoben, v.aufgehoben].filter(Boolean).sort().pop();
       if (auf) n.aufgehoben = auf; else delete n.aufgehoben;
       if (a.endgueltig || v.endgueltig) n.endgueltig = true;
+      const dat = [...new Set([...(a.dateien || []), ...(v.dateien || [])])]; if (dat.length) n.dateien = dat; else delete n.dateien;
       out[k] = n; } }
   return out;
 }

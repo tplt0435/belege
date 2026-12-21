@@ -10,7 +10,7 @@
 import * as DB from './speicher.js';
 import { ablage, AblageFehler } from './github.js';
 import * as K from './krypto.js';
-import { zusammenfuehren, gleich } from './merge.js';
+import { zusammenfuehren, gleich, loeschRegister, loeschAktiv } from './merge.js';
 import { vorgemerkteFestschreiben, klon, uid } from './geschaeft.js';
 import * as O from './original.js';
 
@@ -180,11 +180,23 @@ export async function dateiHolen(id) {
   return d;
 }
 let dateienGeprueft = false;
+// Datei-IDs aus aktiven, endgültigen Einträgen des Löschregisters, die kein vorhandener Beleg mehr verwendet
+async function verwaisteDateien() {
+  const reg = loeschRegister(await DB.meta('geloescht'));
+  const kandidaten = Object.values(reg).filter(e => e.endgueltig && loeschAktiv(e)).flatMap(e => e.dateien || []);
+  if (!kandidaten.length) return new Set();
+  const st = await DB.stand();
+  const noch = new Set([...Object.values(st.rechnungen || {}), ...Object.values(st.angebote || {})]
+    .flatMap(r => [r.dateiId, r.original && r.original.id, r.rekonstruktion && r.rekonstruktion.id,
+      ...(r.vorFassungen || []).flatMap(v => [v.original && v.original.id, v.rekonstruktion && v.rekonstruktion.id])]).filter(Boolean));
+  return new Set(kandidaten.filter(id => !noch.has(id)));
+}
 async function dateienAbgleichen() {
   const fern = new Set((await gh.ordner(DATEI_ORDNER)).filter(n => n.endsWith('.enc')).map(n => n.slice(0, -4)));
   const lokalIds = new Set(await DB.dateiIds());
+  const verwaist = await verwaisteDateien();
   for (const id of lokalIds) {
-    if (fern.has(id)) continue;
+    if (fern.has(id) || verwaist.has(id)) continue;   // PDFs endgültig gelöschter Belege nicht wieder hochladen
     const d = await DB.datei(id);
     try { await gh.schreiben(DATEI_ORDNER + '/' + id + '.enc', await K.verschluesseln(d, key), null, 'Dokument · ' + konfig.geraet); }
     catch (e) { if (e.art !== 'konflikt') throw e; }
@@ -193,8 +205,17 @@ async function dateienAbgleichen() {
   const benoetigt = new Set([...Object.values(st.rechnungen || {}), ...Object.values(st.angebote || {})]
     .flatMap(r => [r.dateiId, r.original && r.original.id, r.rekonstruktion && r.rekonstruktion.id,
       ...(r.vorFassungen || []).flatMap(v => [v.original && v.original.id, v.rekonstruktion && v.rekonstruktion.id])]).filter(Boolean));   // v3.3: auch PDFs früherer Fassungen
+  // v3.3: PDFs endgültig gelöschter Belege – auf diesem Gerät und in der zentralen Ablage entfernen. Nur Dateien, die im Löschregister
+  // stehen UND von keinem vorhandenen Beleg (auch keiner früheren Fassung) mehr gebraucht werden; ein Fehler hier stört den Abgleich nicht.
+  for (const id of verwaist) {
+    if (benoetigt.has(id)) continue;
+    try {
+      if (lokalIds.has(id)) await DB.tx(['dateien'], 'readwrite', t => { t.objectStore('dateien').delete(id); });
+      if (fern.has(id)) { const f = await gh.lesen(DATEI_ORDNER + '/' + id + '.enc'); if (f) await gh.entfernen(DATEI_ORDNER + '/' + id + '.enc', f.sha, 'Dokument gelöscht · ' + konfig.geraet); }
+    } catch (e) { if (e.art === 'offline' || e.art === 'zugang') throw e; console.warn('PDF aufräumen', id, e); }
+  }
   for (const id of benoetigt) {
-    if (lokalIds.has(id) || !fern.has(id)) continue;
+    if (lokalIds.has(id) || !fern.has(id) || verwaist.has(id)) continue;
     const f = await gh.lesen(DATEI_ORDNER + '/' + id + '.enc');
     if (f) await DB.dateiSpeichern(await K.entschluesseln(f.bytes, key));
   }
