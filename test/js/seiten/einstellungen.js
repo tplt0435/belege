@@ -89,7 +89,7 @@ export function Einstellungen() {
           <p class="micro muted" style="margin-top:var(--s-2)">Wird verkleinert (max. 1200 px) und als JPEG gespeichert.</p>
         <//>`}
       ${tab === 'steuer' && html`
-        <${Karte} titel="Bankverbindung" untertitel="Erscheint in der Fußzeile und im Zahlungs-QR-Code jeder neu festgeschriebenen Rechnung."><div class="stack">${F('firma.bank', 'Bank')}${F('firma.kontoinhaber', 'Kontoinhaber', { hilfe: 'Zahlungsempfänger im QR-Code (leer: Inhaber)' })}<div class="raster-2">${F('firma.iban', 'IBAN')}${F('firma.bic', 'BIC')}</div>
+        <${Karte} titel="Bankverbindung" untertitel="Erscheint in der Fußzeile und im Zahlungs-QR-Code jeder neu gespeicherten Rechnung."><div class="stack">${F('firma.bank', 'Bank')}${F('firma.kontoinhaber', 'Kontoinhaber', { hilfe: 'Zahlungsempfänger im QR-Code (leer: Inhaber)' })}<div class="raster-2">${F('firma.iban', 'IBAN')}${F('firma.bic', 'BIC')}</div>
           ${(() => { const E = globalThis.EPC; const f = [E.ibanPruefen(e.firma.iban), E.bicPruefen(e.firma.bic)].filter(Boolean);
             return f.length ? html`<${Hinweis} ton="warn"><b>Zahlungs-QR-Code nicht möglich:</b> ${f.join(' · ')}. Rechnungen erhalten erst nach der Korrektur einen QR-Code.<//>`
               : html`<${Hinweis} ton="ok" icon="qr-code">IBAN geprüft (Format und Prüfsumme). Neue Rechnungen erhalten einen Zahlungs-QR-Code (GiroCode).<//>`; })()}</div><//>

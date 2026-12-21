@@ -4,16 +4,24 @@
 /* Logo freigestellt (transparentes PNG), je Erscheinungsbild eine abgestimmte Variante – kein Bildkasten im Hintergrund */
 [data-theme="light"] .logo-dunkel, [data-theme="dark"] .logo-hell { display: none !important; }
 .laden-voll { position: fixed; inset: 0; display: grid; place-items: center; background: var(--bg); }
-/* Startbild beim Kaltstart: Logo blendet weich ein, bleibt mind. ~1,3 s (bzw. bis die App bereit ist), dann fließender Übergang */
-.startbild { position: fixed; inset: 0; z-index: 1000; display: grid; place-items: center; background: var(--bg);
-  transition: opacity var(--start-aus) var(--ease), visibility 0s linear var(--start-aus); --start-aus: 420ms; }
-.startbild img { width: min(280px, 64vw); height: auto; animation: startLogo 700ms cubic-bezier(.22, .9, .3, 1) both; transition: transform var(--start-aus) var(--ease); }
-.startbild.weg { opacity: 0; visibility: hidden; pointer-events: none; }
-.startbild.weg img { transform: scale(1.04); }
-@keyframes startLogo { from { opacity: 0; transform: scale(.94); } to { opacity: 1; transform: scale(1); } }
+/* Startbild beim Kaltstart (v3.3): Das vollständige Logo erscheint kurz, dann EINE durchgehende Bewegung – das Logo gleitet
+   und schrumpft in die Ecke oben links, die Wortmarke blendet dabei aus, nur das Symbol landet exakt auf dem Logo der
+   Kopfzeile. Gesteuert in main.js (startbildAus, Web Animations API). Die Ebene „start-symbol“ ist das Symbol aus
+   marke-*.png, deckungsgleich über dem Symbolteil des großen Logos (Ausschnitt x 0–205, y 40–219 von 720 × 219 px). */
+.startbild { position: fixed; inset: 0; z-index: 1000; display: grid; place-items: center; pointer-events: auto; }
+.start-grund { position: absolute; inset: 0; background: var(--bg); }
+.start-logo { position: relative; width: min(280px, 64vw); aspect-ratio: 720 / 219; transform-origin: 0 0;
+  animation: startLogo 320ms cubic-bezier(.23, 1, .32, 1) both; }
+.start-logo img.start-wort { display: block; width: 100%; height: auto; }
+.start-symbol { position: absolute; left: 0; top: 12.414%; width: 28.472%; aspect-ratio: 1; opacity: 0; }
+.start-symbol img { display: block; width: 100%; height: 100%; }
+.startbild.fliegt { pointer-events: none; }
+.startbild.fliegt .start-symbol { opacity: 1; }
+.startbild.teilt .start-wort { clip-path: inset(0 0 0 28.472%); }
+.startbild.weg { opacity: 0; visibility: hidden; pointer-events: none; transition: opacity 240ms ease, visibility 0s linear 240ms; }
+@keyframes startLogo { from { opacity: 0; transform: scale(.96); } to { opacity: 1; transform: none; } }
 @media (prefers-reduced-motion: reduce) {
-  .startbild img { animation: startLogoRuhig 400ms linear both; }
-  .startbild.weg img { transform: none; }
+  .start-logo { animation: startLogoRuhig 300ms linear both; }
   /* reduzierte Bewegung: keine Skalierung beim Drücken/Aktivieren, Hervorhebung springt ohne Gleiten */
   .btn:active, .direkt-aktion:active, .nav-link:active, .tabbar a:active, .tabbar [aria-current="page"] .tab-icon { transform: none; }
 }

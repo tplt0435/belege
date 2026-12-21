@@ -54,7 +54,7 @@ function ausfuehren() {
   laeuft = laeuft.then(() => erstellen(anlass)).catch(e => { console.warn('Sicherungspunkt', e); return null; });
   return laeuft;
 }
-const ANLASS = { speichern: 'Änderung', abgleich: 'Abgleich mit anderem Gerät', vorgang: 'Festschreiben/Storno', wiederherstellung: 'Wiederherstellung', import: 'Import' };
+const ANLASS = { speichern: 'Änderung', abgleich: 'Abgleich mit anderem Gerät', vorgang: 'Speichern', wiederherstellung: 'Wiederherstellung', import: 'Import' };
 export function starten() {
   DB.beobachten(info => {
     if (ausgesetzt) return;

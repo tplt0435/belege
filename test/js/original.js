@@ -42,7 +42,7 @@ export async function pdfErzeugen(st, typ, b, art) {
 export async function lokalSichernGeprueft(datei) {
   await DB.dateiSpeichern(datei);
   const z = await DB.datei(datei.id);
-  if (!z || z.hash !== datei.hash || (await K.sha256(ausB64(z.base64))) !== datei.hash) throw new Error('Das Original-PDF konnte nicht sicher auf diesem Gerät gespeichert werden. Es wurde nichts festgeschrieben.');
+  if (!z || z.hash !== datei.hash || (await K.sha256(ausB64(z.base64))) !== datei.hash) throw new Error('Das Original-PDF konnte nicht sicher auf diesem Gerät gespeichert werden. Es wurde nichts gespeichert.');
 }
 
 /* Für alle in diesem Vorgang neu festgeschriebenen Belege (vorher weder lokal noch zentral mit Nummer) das Original erzeugen,
@@ -53,7 +53,8 @@ export async function originaleSichern(neu, vorher, sichern) {
     const s = STORE[typ];
     for (const b of Object.values(neu[s] || {})) {
       if (!b || !b.nr || b.historisch || (b.layout || 1) < 2 || b.original) continue;
-      if (vorher.some(st => st && st[s] && st[s][b.id] && st[s][b.id].nr)) continue;   // nicht in diesem Vorgang festgeschrieben
+      // nur Belege, die in diesem Vorgang gespeichert wurden: neu (vorher ohne Nummer) oder als neue Fassung (v3.3)
+      if (vorher.some(st => st && st[s] && st[s][b.id] && st[s][b.id].nr && (st[s][b.id].fassung || 1) === (b.fassung || 1))) continue;
       const { datei, info } = await pdfErzeugen(neu, typ, b, 'original');
       await sichern(datei);
       neu[s][b.id] = Object.assign({}, b, { original: info });

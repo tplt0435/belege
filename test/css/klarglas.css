@@ -559,7 +559,7 @@ button.hero-kz:active { transform: scale(.97); transition: transform 100ms var(-
 @media (max-width: 767px) { .dash-raster, .dash-raster .stack { gap: 14px; } }
 
 /* ---- Startbild / Laden ----------------------------------------------------------------------------- */
-.laden-voll, .startbild { background: var(--licht); background-color: var(--bg); }
+.laden-voll, .start-grund { background: var(--licht); background-color: var(--bg); }
 
 /* ---- Optische Zentrierung der Kopfleisten-Symbole (gemessen bei 4-facher Auflösung: Mitte aus Umriss und Schwerpunkt) ---- */
 .backup-knopf > svg.icon { transform: translate(-0.2px, 0.1px); }
@@ -756,11 +756,17 @@ button, a, [role="button"], [role="tab"], summary, label.schalter { touch-action
 .korb-fuss > .icon { flex: none; margin-top: 2px; color: var(--ok, #1F8A4C); }
 .korb-fuss p { margin: 0; max-width: 72ch; }
 @media (max-width: 599px) {
-  /* iPhone: Aktionen in eigener Zeile unter dem Beleg, rechtsbündig – nichts wird abgeschnitten */
+  /* iPhone: Aktionen in eigener Zeile unter dem Beleg, beide Knöpfe gleich breit über die volle Zeile – nichts wird abgeschnitten */
   .korb-liste .korb-zeile { flex-wrap: wrap; row-gap: 8px; padding: 12px 16px; }
   .korb-ziel { flex-basis: 100%; }
-  .korb-aktionen { margin-left: 52px; flex: 1 1 auto; justify-content: space-between; }
-  .korb-aktionen .btn.sm { height: 34px; }
+  .korb-aktionen { flex: 1 1 100%; min-width: 0; }
+  .korb-aktionen .btn.sm { flex: 1 1 0; min-width: 0; height: 40px; justify-content: center; }
+  .korb-aktionen .btn.sm > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+}
+@media (max-width: 374px) {
+  /* sehr schmale iPhones (SE 1. Gen., Zoom): Knöpfe untereinander statt abgekürzt */
+  .korb-aktionen { flex-direction: column; align-items: stretch; gap: 6px; }
+  .korb-aktionen .btn.sm { flex: none; width: 100%; }
 }
 /* Verweis am Listenende */
 .papierkorb-verweis { display: flex; align-items: center; gap: 10px; margin-top: var(--s-3); padding: 0 14px 0 16px; min-height: 48px;
@@ -804,3 +810,61 @@ button, a, [role="button"], [role="tab"], summary, label.schalter { touch-action
 @media (max-width: 767px) { .aktionsleiste.nur-mobil .btn { overflow: hidden; } }
 /* Deaktivierte Gefahr-Schaltfläche (z. B. „Papierkorb leeren“) im Dunkelmodus lesbar */
 .btn.danger:disabled { opacity: .62; }
+
+/* ===== v3.3: Papierkorb – Typ-Kennzeichnung und leise Gefahr-Schaltfläche ===== */
+.korb-typ { display: inline-block; padding: 1px 7px; margin-right: 4px; border-radius: 999px; font-size: 11.5px; font-weight: 600; letter-spacing: .01em; line-height: 18px; vertical-align: 1px; }
+.korb-typ.re { background: color-mix(in srgb, #0064AF 13%, transparent); color: #0064AF; }
+.korb-typ.ang { background: color-mix(in srgb, #3D4FC2 13%, transparent); color: #3D4FC2; }
+[data-theme="dark"] .korb-typ.re { color: #7DBBF0; } [data-theme="dark"] .korb-typ.ang { color: #A7B1F5; }
+.btn.danger-leise { --_fg: var(--fehler); --_bg: color-mix(in srgb, var(--fehler) 10%, transparent); --_bd: transparent; color: var(--fehler); background: var(--_bg); box-shadow: none; }
+@media (hover: hover) and (pointer: fine) { .btn.danger-leise:hover { --_bg: color-mix(in srgb, var(--fehler) 15%, transparent); } }
+
+/* ===== v3.3: Tab-Leiste als schwebende Liquid-Glass-Kapsel =====
+   Tiefer: Mit Home-Indikator (iPhone) ragt die Leiste 12 px in die untere Safe-Area hinein – der Indikator (rund 5 px hoch,
+   etwa 8 px über dem Rand) bleibt frei. Ohne Safe-Area unverändert 8 px Abstand. #inhalt rechnet mit derselben Höhe,
+   es bleibt also nichts verdeckt. Form: echte Kapsel (Radius = halbe Höhe), Hervorhebung konzentrisch als Glaslinse. */
+@media (max-width: 767px) {
+  :root { --tabbar-unten: max(calc(env(safe-area-inset-bottom, 0px) - 12px), var(--s-2)); }
+  .tabbar { padding-inline: 14px; }
+  .tabbar-glas::after { border-radius: 999px;
+    background: var(--glas-licht), linear-gradient(180deg, rgba(255, 255, 255, .34), rgba(255, 255, 255, 0) 46%);
+    box-shadow: inset 0 1px 0 var(--glas-rand), inset 0 -1px 0 var(--glas-rand-unten), inset 1px 0 0 rgba(255, 255, 255, .12), inset -1px 0 0 rgba(255, 255, 255, .12); }
+  [data-theme="dark"] .tabbar-glas::after { background: var(--glas-licht), linear-gradient(180deg, rgba(255, 255, 255, .07), rgba(255, 255, 255, 0) 46%); }
+  .tabbar-flaeche { filter: drop-shadow(0 18px 32px rgba(14, 40, 70, .18)) drop-shadow(0 4px 10px rgba(14, 40, 70, .08)) drop-shadow(0 1px 1px rgba(14, 40, 70, .06)); }
+  [data-theme="dark"] .tabbar-flaeche { filter: drop-shadow(0 18px 34px rgba(0, 0, 0, .6)) drop-shadow(0 2px 6px rgba(0, 0, 0, .4)); }
+  .tabbar-linse { position: absolute; inset: 0; display: block; transform-origin: 50% 50%; }
+  /* Glaslinse: getönte Füllung, helle Oberkante (Lichtreflex) und weiche Innenkante unten */
+  .tabbar-linse::after { content: ""; position: absolute; inset: 0; border-radius: 999px; pointer-events: none;
+    background: linear-gradient(180deg, rgba(255, 255, 255, .42), rgba(255, 255, 255, 0) 58%);
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, .75), inset 0 -1px 0 rgba(0, 70, 140, .06), 0 1px 3px rgba(0, 50, 100, .08); }
+  [data-theme="dark"] .tabbar-linse::after { background: linear-gradient(180deg, rgba(255, 255, 255, .1), rgba(255, 255, 255, 0) 58%);
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, .16), inset 0 -1px 0 rgba(0, 0, 0, .2), 0 1px 3px rgba(0, 0, 0, .3); }
+  .tabbar-anzeiger-flaeche { fill: rgba(0, 100, 175, .12); }
+  [data-theme="dark"] .tabbar-anzeiger-flaeche { fill: rgba(120, 180, 240, .16); }
+  .tabbar-anzeiger { transition: transform var(--dur-nav) cubic-bezier(.32, .72, 0, 1); }
+  :root[data-material="deckend"] .tabbar-linse::after { background: none; }
+}
+@media (prefers-reduced-transparency: reduce) { .tabbar-linse::after, .tabbar-glas::after { background: none !important; } }
+/* schmale Geräte (iPhone SE, 320–389 px): weniger Seitenrand, damit „Rechnungen“ vollständig lesbar bleibt */
+@media (max-width: 389px) { .tabbar { padding-inline: 6px; --tabbar-innen: 4px; } }
+
+/* ===== v3.3: Rechnungsvolumen – Diagramm/Tabelle als zwei klar antippbare Glasknöpfe (kein Schieberegler) ===== */
+.ansicht-wahl { flex: none; display: inline-flex; gap: 6px; }
+.ansicht-wahl button { display: inline-flex; align-items: center; gap: 6px; min-height: 44px; min-width: 44px; padding: 0 14px; border: 0; border-radius: 999px;
+  background: var(--glas-wahl); box-shadow: var(--glas-wahl-schatten); color: var(--text-muted); font: inherit; font-size: 14px; font-weight: 600; letter-spacing: -0.01em;
+  cursor: pointer; touch-action: manipulation; -webkit-tap-highlight-color: transparent; user-select: none; -webkit-user-select: none;
+  transition: background-color 160ms ease, color 160ms ease, transform 120ms cubic-bezier(.23, 1, .32, 1); }
+.ansicht-wahl button:active { transform: scale(.97); }
+.ansicht-wahl button[aria-pressed="true"] { background: rgba(0, 100, 175, .12); color: var(--primary);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, .7), inset 0 0 0 1px rgba(0, 100, 175, .18); }
+[data-theme="dark"] .ansicht-wahl button[aria-pressed="true"] { background: rgba(120, 180, 240, .16); box-shadow: inset 0 1px 0 rgba(255, 255, 255, .12), inset 0 0 0 1px rgba(120, 180, 240, .25); }
+.ansicht-wahl button:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
+@media (hover: hover) and (pointer: fine) { .ansicht-wahl button:not([aria-pressed="true"]):hover { color: var(--text); } }
+@media (max-width: 420px) { .ansicht-wahl button { padding: 0 12px; } }
+@media (prefers-reduced-motion: reduce) { .ansicht-wahl button:active { transform: none; } }
+@media (max-width: 767px) {
+  .karte-kopf:has(> .ansicht-wahl) { flex-wrap: wrap; row-gap: 12px; }
+  .karte-kopf:has(> .ansicht-wahl) > .grow { flex-basis: 100%; }
+  .karte-kopf > .ansicht-wahl { width: 100%; }
+  .karte-kopf > .ansicht-wahl button { flex: 1 1 0; justify-content: center; }
+}

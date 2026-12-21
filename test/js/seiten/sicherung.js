@@ -8,7 +8,7 @@ const ERSTE_PUNKTE = 3;
 import * as A from '../aktionen.js';
 import * as Sync from '../sync.js';
 
-// PDF-Archiv: Original-PDFs (ab v2.4 beim Festschreiben) und – auf Wunsch – gesicherte Rekonstruktionen bisheriger Belege
+// PDF-Archiv: Original-PDFs (ab v2.4 beim Speichern) und – auf Wunsch – gesicherte Rekonstruktionen bisheriger Belege
 function PdfArchivKarte({ c }) {
   const [lauf, setLauf] = useState(null);
   const belege = [...c.rechnungen, ...c.angebote, ...c.angeboteEntfernt].filter(b => b.nr && !b.historisch);
@@ -25,7 +25,7 @@ function PdfArchivKarte({ c }) {
   };
   return html`<${Karte} titel="PDF-Archiv" icon="shield-check">
     <div class="stack eng">
-      <p class="small">Ab sofort wird beim Festschreiben jeder Rechnung und jedes Angebots das <b>Original-PDF</b> gespeichert – mit SHA-256-Prüfwert, auf diesem Gerät, in der zentralen Ablage und in jeder Backup-Datei. Ohne gesichertes Original wird nicht festgeschrieben.</p>
+      <p class="small">Beim Speichern jeder Rechnung und jedes Angebots wird das <b>Original-PDF</b> abgelegt – mit SHA-256-Prüfwert, auf diesem Gerät, in der zentralen Ablage und in jeder Backup-Datei. Ohne gesichertes Original wird nicht gespeichert.</p>
       <dl class="werte"><div><dt>Original-PDFs</dt><dd>${originale}</dd></div>
       <div><dt>Gesicherte Rekonstruktionen</dt><dd>${gesichert}</dd></div>
       <div><dt>Bisherige Belege ohne gespeicherte Fassung</dt><dd>${offen}</dd></div></dl>
@@ -64,7 +64,7 @@ function AuswirkungInfo({ w }) {
     ${weg.length > 0 && html`<div><b>Würde entfernt:</b> ${weg.map(x => x[0] + ' ' + x[1]).join(' · ')}</div>`}
     ${zurueck.length > 0 && html`<div><b>Würde zurückgesetzt:</b> ${zurueck.map(x => x[0] + ' ' + x[1]).join(' · ')}</div>`}
     ${Sync.aktiv() && (weg.length + zurueck.length) > 0 && html`<div class="muted">Das gilt nach dem nächsten Abgleich auf allen Geräten.</div>`}
-    <div class="muted">Bleibt immer erhalten: festgeschriebene Rechnungen und Angebote, ihre Nummern und Original-PDFs sowie Papierkorb-Markierungen${w.papierkorb ? ' (' + w.papierkorb + ' Angebote im Papierkorb)' : ''}.</div>
+    <div class="muted">Bleibt immer erhalten: gespeicherte Rechnungen und Angebote, ihre Nummern und Original-PDFs, Papierkorb-Markierungen${w.papierkorb ? ' (' + w.papierkorb + ' Angebote im Papierkorb)' : ''} und endgültige Löschungen.</div>
   </div>`;
 }
 
@@ -134,7 +134,7 @@ export function backupImportieren(nachher) {
       <p>${S.anzahlText(a)}${b.dateien.length ? ' · ' + b.dateien.length + ' Dokumente' : ''}<br /><span class="small muted">${b.art === 'altbackup' ? 'Backup der bisherigen App' : b.art === 'startdaten' ? 'Startdaten (erste Übernahme)' : 'Derletal-Backup'} vom ${zeit(b.erstellt)}</span></p>
       ${vorhanden && html`<p><b>Alle aktuellen Daten werden durch das Backup ersetzt.</b> Vorher wird automatisch ein Sicherungspunkt angelegt.</p>`}
       ${vorhanden && html`<${AuswirkungInfo} w=${auswirkung(jetzt, b.stand, b.erstellt)} />`}
-      ${fehlen.length > 0 && html`<${Hinweis} ton="warn">Im Backup fehlen ${fehlen.length} festgeschriebene Belege: ${fehlen.slice(0, 8).join(', ')}${fehlen.length > 8 ? ' …' : ''}. Ihre Nummern werden trotzdem nie erneut vergeben.${Sync.aktiv() ? ' Da der Abgleich eingerichtet ist, werden sie beim nächsten Abgleich aus der zentralen Ablage zurückgeholt.' : ''}<//>`}
+      ${fehlen.length > 0 && html`<${Hinweis} ton="warn">Im Backup fehlen ${fehlen.length} gespeicherte Belege: ${fehlen.slice(0, 8).join(', ')}${fehlen.length > 8 ? ' …' : ''}. Ihre Nummern werden trotzdem nie erneut vergeben.${Sync.aktiv() ? ' Da der Abgleich eingerichtet ist, werden sie beim nächsten Abgleich aus der zentralen Ablage zurückgeholt.' : ''}<//>`}
       ${Sync.aktiv() && vorhanden && html`<${Hinweis} ton="info">Die Synchronisierung ist aktiv: Der eingespielte Stand wird anschließend auch auf Ihre anderen Geräte übertragen.<//>`}
     </div>`, { ok: vorhanden ? 'Ersetzen' : 'Einspielen', gefahr: vorhanden, eingabe: vorhanden ? { label: 'Zur Bestätigung ERSETZEN eingeben', erwartet: 'ERSETZEN' } : null });
     if (!ok) return;
@@ -205,7 +205,7 @@ export function SicherungSeite() {
     const ok = await bestaetigen('Sicherungspunkt wiederherstellen?', html`<div class="stack eng"><p>Stand vom <b>${zeit(r.erstellt)}</b><br /><span class="small muted">${S.anzahlText(r.anzahl)}</span></p>
       <p class="small">Der aktuelle Stand wird vorher als Sicherungspunkt gespeichert und kann ebenfalls wiederhergestellt werden.</p>
       <${AuswirkungInfo} w=${auswirkung(c, S.punktStand(r), r.erstellt)} />
-      ${fehlen.length > 0 && html`<${Hinweis} ton="warn">Diese festgeschriebenen Belege sind im Sicherungspunkt nicht enthalten und würden entfernt: ${fehlen.join(', ')}. Ihre Nummern werden nie erneut vergeben.${Sync.aktiv() ? ' Da der Abgleich eingerichtet ist, werden sie beim nächsten Abgleich aus der zentralen Ablage zurückgeholt.' : ''}<//>`}
+      ${fehlen.length > 0 && html`<${Hinweis} ton="warn">Diese gespeicherten Belege sind im Sicherungspunkt nicht enthalten und würden entfernt: ${fehlen.join(', ')}. Ihre Nummern werden nie erneut vergeben.${Sync.aktiv() ? ' Da der Abgleich eingerichtet ist, werden sie beim nächsten Abgleich aus der zentralen Ablage zurückgeholt.' : ''}<//>`}
       ${Sync.aktiv() && html`<${Hinweis}>Der wiederhergestellte Stand wird auch auf Ihre anderen Geräte übertragen.<//>`}</div>`,
       { ok: 'Wiederherstellen', gefahr: true, eingabe: { label: 'Zur Bestätigung WIEDERHERSTELLEN eingeben', erwartet: 'WIEDERHERSTELLEN' } });
     if (!ok) return;

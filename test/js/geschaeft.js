@@ -180,9 +180,23 @@ export function naechsteNummerVorschau(c, typ, datum) {
   return L.naechsteNummer(typ, datum || L.heute(), c.einst, belegteNummern(c, typ));
 }
 
-// Festschreiben im Gesamtstand: Nummer vergeben, Beleg unveränderlich machen. Wirft bei unvollständigem Beleg.
-// Gestaltungsversion für neu festgeschriebene Belege (lib/pdf.js); bisherige Belege ohne Angabe bleiben Gestaltung 1
+/* Speichern im Gesamtstand (intern weiterhin „festschreiben“): Nummer vergeben, Beleg mit allen Angaben (Kunde, Firma, Texte)
+   als Fassung 1 ablegen; das Original-PDF entsteht im selben Vorgang (original.js). Wirft bei unvollständigem Beleg.
+   Gestaltungsversion für neu gespeicherte Belege (lib/pdf.js); bisherige Belege ohne Angabe bleiben Gestaltung 1 */
 const LAYOUT_AKTUELL = () => (globalThis.PDF && globalThis.PDF.LAYOUT) || 2;
+function fassungBilden(c, typ, v, nr, jetzt) {
+  const fest = Object.assign(klon(v), { nr, festgeschrieben: jetzt, geaendert: jetzt, layout: LAYOUT_AKTUELL() });
+  for (const x of ['festschreibenAngefordert', 'festschreibenFehler', 'original', 'rekonstruktion', 'epc', 'epcFehler']) delete fest[x];
+  fest.positionen = aktivePos(fest).map(p => typ === 'RE' ? Object.assign({}, p, { vorlage: p.text, text: L.platzhalterRechnung(p.text, fest.von || fest.datum) })
+    : Object.assign({}, p, { text: L.platzhalterAngebot(p.text) }));
+  if (typ === 'RE') {
+    fest.ziel = v.ziel;
+    // Zahlungs-QR-Code aus den gespeicherten Daten erzeugen und mit dieser Fassung ablegen
+    const q = zahlungsQR(fest, reSumme(c, fest).gesamt);
+    if (q) { fest.epc = q.ok ? q.text : ''; if (!q.ok) fest.epcFehler = q.fehler.join(' · '); }
+  }
+  return fest;
+}
 export function festschreibenImStand(st, typ, id, jetzt) {
   jetzt = jetzt || jetztIso();
   const store = typ === 'RE' ? 'rechnungen' : 'angebote';
@@ -194,20 +208,51 @@ export function festschreibenImStand(st, typ, id, jetzt) {
   if (f.length) throw new Error(f.join(' '));
   const v = typ === 'RE' ? rechnungVoll(c, b) : angebotVoll(c, b);
   const nr = L.naechsteNummer(typ, v.datum, c.einst, belegteNummern(c, typ));
-  const fest = Object.assign(klon(v), { nr, festgeschrieben: jetzt, geaendert: jetzt, layout: LAYOUT_AKTUELL() });
-  delete fest.festschreibenAngefordert; delete fest.festschreibenFehler; delete fest.original; delete fest.rekonstruktion;
-  fest.positionen = aktivePos(fest).map(p => typ === 'RE' ? Object.assign({}, p, { vorlage: p.text, text: L.platzhalterRechnung(p.text, fest.von || fest.datum) })
-    : Object.assign({}, p, { text: L.platzhalterAngebot(p.text) }));
-  if (typ === 'RE') {
-    fest.ziel = v.ziel;
-    // Zahlungs-QR-Code einmalig aus den nun festgeschriebenen Daten erzeugen und unveränderlich mitspeichern
-    const q = zahlungsQR(fest, reSumme(c, fest).gesamt);
-    if (q) { fest.epc = q.ok ? q.text : ''; if (!q.ok) fest.epcFehler = q.fehler.join(' · '); }
-  }
+  const fest = fassungBilden(c, typ, v, nr, jetzt);
   st[store][id] = fest;
   registrieren(st, typ, nr);
   kreisSetzen(st, typ === 'RE' ? 'reKreis' : 'angKreis', nr, typ === 'RE' ? c.einst.rePrefix : c.einst.angPrefix, fest.datum);
   return { nr };
+}
+/* ---------- Gespeicherte Belege bearbeiten (v3.3) ----------
+   „Bearbeiten“ erzeugt aus dem gespeicherten Beleg einen Arbeitsstand (nur auf diesem Gerät, siehe aktionen.js); „Speichern“
+   legt daraus eine neue Fassung mit derselben Nummer an: aktuelle Kunden- und Firmendaten, neues Original-PDF mit neuem
+   SHA-256-Prüfwert. Die bisherige Fassung bleibt mit ihrem Original-PDF in b.vorFassungen nachvollziehbar. Zahlungen, Status,
+   Notiz und Papierkorb-Vermerke bleiben erhalten. Die Nummer und das Nummernregister bleiben unverändert. */
+export const FASSUNG_BEHALTEN = ['zahlungen', 'storniertDurch', 'status', 'dateiId', 'dateiName', 'erinnerung', 'notizIntern', 'versendet',
+  'entfernt', 'wiederhergestellt', 'entferntGeraet', 'entferntStatus', 'art', 'stornoVon', 'stornoVonDatum', 'erstellt', 'vertragId'];
+const SNAPSHOT = ['kunde', 'firma', 'texte', 'ku', 'ustSatz', 'faellig', 'ziel', 'ref', 'zeitraum', 'layout', 'original', 'rekonstruktion', 'epc', 'epcFehler',
+  'gueltigBis', 'vorFassungen', 'fassung', 'festgeschrieben', 'nr', 'geaendert', 'festschreibenAngefordert', 'festschreibenFehler'];
+export const bearbeitbar = b => !!(b && b.nr && !b.historisch);
+export function bearbeitungsEntwurf(c, b) {
+  const k = c.kunden.find(x => x.id === b.kundeId) || c.kunden.find(x => b.kunde && x.nr === b.kunde.nr);
+  const e = klon(b);
+  for (const x of SNAPSHOT.concat(FASSUNG_BEHALTEN)) delete e[x];
+  e.kundeId = k ? k.id : (b.kundeId || '');
+  e.positionen = (b.positionen || []).map(p => { const q = Object.assign({}, p, { text: p.vorlage || p.text }); delete q.vorlage; return q; });
+  if (!e.positionen.length) e.positionen = [leerePos()];
+  return e;
+}
+export function neueFassungImStand(st, typ, id, entwurf, jetzt) {
+  jetzt = jetzt || jetztIso();
+  const store = typ === 'RE' ? 'rechnungen' : 'angebote';
+  const alt = st[store] && st[store][id];
+  if (!alt || !alt.nr) throw new Error('Beleg nicht gefunden');
+  if (alt.historisch) throw new Error('Importierte Rechnungen werden über „Erfasste Angaben korrigieren“ geändert.');
+  const c = kontextAusStand(st);
+  const b = klon(entwurf);
+  for (const x of SNAPSHOT.concat(FASSUNG_BEHALTEN)) delete b[x];
+  b.id = id; b.nr = null;
+  const f = pruefen(c, typ, b);
+  if (f.length) throw new Error(f.join(' '));
+  const v = typ === 'RE' ? rechnungVoll(c, b) : angebotVoll(c, b);
+  const fest = fassungBilden(c, typ, v, alt.nr, jetzt);
+  for (const x of FASSUNG_BEHALTEN) { if (alt[x] !== undefined) fest[x] = klon(alt[x]); else delete fest[x]; }
+  fest.fassung = (alt.fassung || 1) + 1;
+  fest.vorFassungen = (alt.vorFassungen || []).concat({ fassung: alt.fassung || 1, gespeichert: alt.festgeschrieben || '', datum: alt.datum || '',
+    original: alt.original || null, rekonstruktion: alt.rekonstruktion || null });
+  st[store][id] = fest;
+  return { nr: alt.nr, fassung: fest.fassung };
 }
 // Storno: Stornorechnung mit eigener Nummer und negativen Beträgen; Original erhält den Vermerk
 export function stornoImStand(st, id, jetzt, heute) {
@@ -356,7 +401,9 @@ export function perioden(v, bisDatum, max = 240) {
   }
   return out;
 }
-const belegZaehlt = r => r.art !== 'storno' && !r.storniertDurch;
+// Belege im Papierkorb zählen nirgends mit (Kennzahlen, fällige Abrechnungen) – für die Nummernvergabe aber weiterhin (belegteNummern)
+export const geloescht = b => !!(b && b.entfernt && (!b.wiederhergestellt || b.entfernt > b.wiederhergestellt));
+const belegZaehlt = r => r.art !== 'storno' && !r.storniertDurch && !geloescht(r);
 export function vertragAbgerechnet(c, v, p) {
   return c.rechnungen.some(r => r.vertragId === v.id && r.von === p.von && belegZaehlt(r));
 }
@@ -423,11 +470,12 @@ export function monatsKandidaten(c) {
 export function kennzahlen(c, heute) {
   heute = heute || L.heute();
   const j = L.jahr(heute), mon = heute.slice(0, 7);
-  const res = c.rechnungen.filter(r => r.nr).map(r => Object.assign({ r }, reInfo(c, r)));
+  const aktiv = c.rechnungen.filter(r => !geloescht(r));
+  const res = aktiv.filter(r => r.nr).map(r => Object.assign({ r }, reInfo(c, r)));
   const offen = res.filter(x => x.offen > 0);
   const ueber = res.filter(x => x.status === 'Überfällig');
   let einJahr = 0, einMonat = 0, einVorjahr = 0;
-  for (const r of c.rechnungen) for (const z of (r.zahlungen || [])) {
+  for (const r of aktiv) for (const z of (r.zahlungen || [])) {
     if (L.jahr(z.datum) === j) einJahr += L.num(z.betrag);
     if (L.jahr(z.datum) === j - 1) einVorjahr += L.num(z.betrag);
     if (String(z.datum).slice(0, 7) === mon) einMonat += L.num(z.betrag);
@@ -442,7 +490,7 @@ export function kennzahlen(c, heute) {
     monate: monate.map(m => ({ ...m, wert: L.round2(m.wert) })),
     angOffen: c.angebote.filter(a => L.angebotStatus(a) === 'Offen').length,
     angAngenommen: c.angebote.filter(a => a.status === 'Angenommen' && L.jahr(a.datum) === j).length,
-    entwuerfeRe: c.rechnungen.filter(r => !r.nr).length, entwuerfeAng: c.angebote.filter(a => !a.nr).length,
+    entwuerfeRe: aktiv.filter(r => !r.nr).length, entwuerfeAng: c.angebote.filter(a => !a.nr).length,
     vertraegeAktiv: c.vertraege.filter(v => v.aktiv !== false).length,
     vertraegeMonat: L.round2(c.vertraege.filter(v => v.aktiv !== false && (!v.ende || v.ende >= heute)).reduce((s, v) => s + vertragMonatswert(v), 0)),
   };
@@ -450,13 +498,13 @@ export function kennzahlen(c, heute) {
 
 // Kleinunternehmerregelung (§ 19 UStG): Prüfung nach vereinnahmten Entgelten
 export function kuDaten(c, j) {
-  const res = c.rechnungen.filter(r => r.nr).map(r => Object.assign({ r }, reInfo(c, r)));
+  const res = c.rechnungen.filter(r => r.nr && !geloescht(r)).map(r => Object.assign({ r }, reInfo(c, r)));
   const zusatz = y => L.num((c.einst.zusatzUmsatz || {})[y]);
   const entgelte = y => L.round2(res.reduce((a, x) => a + L.vereinnahmt(x.r, x.gesamt, x.s.netto, y), 0) + zusatz(y));
   const p = L.kuPruefung(j, c.einst.gruendungsjahr, entgelte, c.einst.grenzeVorjahr, c.einst.grenzeLfd);
   if (p.art === 'vorGruendung') return null;
   let zahlungenJ = 0;
-  for (const r of c.rechnungen) for (const z of (r.zahlungen || [])) if (L.jahr(z.datum) === j) zahlungenJ += L.num(z.betrag);
+  for (const r of c.rechnungen) if (!geloescht(r)) for (const z of (r.zahlungen || [])) if (L.jahr(z.datum) === j) zahlungenJ += L.num(z.betrag);
   const volumen = L.round2(res.filter(x => L.jahr(x.r.datum) === j).reduce((a, x) => a + x.gesamt, 0));
   const offen = L.round2(res.reduce((a, x) => a + x.offen, 0));
   const warn = [];

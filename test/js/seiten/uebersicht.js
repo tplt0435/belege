@@ -1,6 +1,6 @@
 // Übersicht: Kennzahlen, Aufgaben, Rechnungsvolumen, Kleinunternehmerregelung
 import { html, Icon, useState, useStore, geheZu, euro, euro0, datum, datumKurz, monat, monatLang, tageZwischen } from '../kern.js';
-import { Saeulen, Segment, Badge, StatusBadge, Hinweis, toast, fehlerToast, app } from '../ui.js';
+import { Saeulen, Badge, StatusBadge, Hinweis, toast, fehlerToast, app } from '../ui.js';
 import { useDaten } from '../zustand.js';
 import * as G from '../geschaeft.js';
 import * as A from '../aktionen.js';
@@ -40,7 +40,7 @@ export function Uebersicht() {
 
   const vertraegeAbrechnen = async () => {
     setLaeuft(true);
-    try { const l = await A.vertragsEntwuerfe(vk); toast(l.length + ' Rechnungsentwürfe aus Verträgen angelegt – bitte prüfen und festschreiben.'); app.set({ rechnungFilter: 'entwurf' }); geheZu('rechnungen'); }
+    try { const l = await A.vertragsEntwuerfe(vk); toast(l.length + ' Rechnungsentwürfe aus Verträgen angelegt – bitte prüfen und speichern.'); app.set({ rechnungFilter: 'entwurf' }); geheZu('rechnungen'); }
     catch (e) { fehlerToast(e); } finally { setLaeuft(false); }
   };
   const aufgaben = [];
@@ -52,7 +52,7 @@ export function Uebersicht() {
   for (const x of kz.ueber.slice(0, 6)) aufgaben.push(html`<${Aufgabe} key=${'u' + x.r.id} ton="fehler" icon="triangle-alert" href=${'#/rechnungen/' + x.r.id}
     titel=${x.kunde.name} text=${html`${x.r.nr} · <span style="color:var(--fehler)">${tageZwischen(x.faellig, heute)} Tage überfällig</span><span class="nur-mobil"> · ${euro(x.offen)}</span>`} wert=${euro(x.offen)} />`);
   if (entwuerfe.length) aufgaben.push(html`<${Aufgabe} key="e" ton="neutral" icon="file-pen-line" href="#/rechnungen" titel=${entwuerfe.length + ' Rechnungsentw' + (entwuerfe.length > 1 ? 'ürfe' : 'urf') + ' offen'}
-    text="Prüfen und festschreiben – erst dann wird die Nummer vergeben" aktion=${html`<button class="btn sm" onClick=${() => { app.set({ rechnungFilter: 'entwurf' }); geheZu('rechnungen'); }}>Ansehen</button>`} />`);
+    text="Prüfen und speichern – erst dann wird die Nummer vergeben" aktion=${html`<button class="btn sm" onClick=${() => { app.set({ rechnungFilter: 'entwurf' }); geheZu('rechnungen'); }}>Ansehen</button>`} />`);
   for (const { a, tage } of angBald.slice(0, 3)) aufgaben.push(html`<${Aufgabe} key=${'a' + a.id} ton="warn" icon="hourglass" href=${'#/angebote/' + a.id}
     titel=${`Angebot ${a.nr} ${tage < 0 ? 'abgelaufen' : tage === 0 ? 'läuft heute ab' : 'läuft in ' + tage + ' Tag' + (tage > 1 ? 'en' : '') + ' ab'}`} text=${(a.kunde || {}).name || ''} wert=${G.angInfo(c, a).hauptText} />`);
 
@@ -83,10 +83,10 @@ export function Uebersicht() {
     </section>
 
     <div class="stack eng" style="margin-bottom:var(--s-5)">
-      ${!c.eingerichtet && html`<${Hinweis} ton="warn"><b>Unternehmensdaten fehlen.</b> Vor dem ersten Festschreiben bitte Name, Anschrift, Steuernummer und Bankverbindung eintragen. <a href="#/einstellungen">Zu den Einstellungen</a><//>`}
+      ${!c.eingerichtet && html`<${Hinweis} ton="warn"><b>Unternehmensdaten fehlen.</b> Vor dem ersten Speichern bitte Name, Anschrift, Steuernummer und Bankverbindung eintragen. <a href="#/einstellungen">Zu den Einstellungen</a><//>`}
       ${konflikte.length > 0 && html`<${Hinweis} ton="warn"><b>${konflikte.length} Abweichung${konflikte.length > 1 ? 'en' : ''} zwischen den Geräten.</b> Beide Fassungen sind gespeichert – bitte kurz prüfen. <a href="#/konflikte">Jetzt prüfen</a><//>`}
-      ${vorgemerkt.length > 0 && html`<${Hinweis} ton="info" icon="hourglass"><b>${vorgemerkt.length} Beleg${vorgemerkt.length > 1 ? 'e' : ''} zum Festschreiben vorgemerkt.</b> Die Nummer wird beim nächsten Abgleich (sobald online) automatisch vergeben.<//>`}
-      ${fehlerFest.map(b => html`<${Hinweis} ton="fehler" key=${b.id}><b>Festschreiben nicht möglich:</b> ${b.festschreibenFehler} <a href=${'#/' + (b.art ? 'rechnungen/' : 'angebote/') + b.id}>Beleg öffnen</a><//>`)}
+      ${vorgemerkt.length > 0 && html`<${Hinweis} ton="info" icon="hourglass"><b>${vorgemerkt.length} Beleg${vorgemerkt.length > 1 ? 'e' : ''} ${vorgemerkt.length > 1 ? 'warten' : 'wartet'} auf die Nummer.</b> Sie wird beim nächsten Abgleich (sobald online) automatisch vergeben.<//>`}
+      ${fehlerFest.map(b => html`<${Hinweis} ton="fehler" key=${b.id}><b>Speichern nicht möglich:</b> ${b.festschreibenFehler} <a href=${'#/' + (b.art ? 'rechnungen/' : 'angebote/') + b.id}>Beleg öffnen</a><//>`)}
       ${s.eingerichtet && s.zustand === 'fehler' && html`<${Hinweis} ton="fehler" icon="cloud-off"><b>Abgleich gestört:</b> ${s.fehler} – alle Änderungen bleiben auf diesem Gerät gespeichert. <a href="#/sync">Details</a><//>`}
     </div>
 
@@ -97,8 +97,9 @@ export function Uebersicht() {
           ${aufgaben.length ? html`<ul class="aufgaben">${aufgaben}</ul>` : html`<div class="karte-inhalt"><div class="row small muted"><${Icon} n="circle-check" cls="klein" />Alles erledigt – keine fälligen Aufgaben.</div></div>`}
         </section>
         <section class="karte">
-          <div class="karte-kopf"><div class="grow"><h2>Rechnungsvolumen ${kz.j}</h2><div class="small muted"><span class="num">${euro0(kz.volumen)}</span> nach Rechnungsdatum (ohne Storno)</div></div>
-            <${Segment} label="Darstellung" wert=${ansicht} onChange=${setAnsicht} werte=${[['diagramm', 'Diagramm'], ['tabelle', 'Tabelle']]} /></div>
+          <div class="karte-kopf"><div class="grow"><h2>Rechnungsvolumen ${kz.j}</h2><div class="small muted"><span class="num">${euro0(kz.volumen)}</span> nach Rechnungsdatum</div></div>
+            <div class="ansicht-wahl" role="group" aria-label="Darstellung">${[['diagramm', 'Diagramm', 'chart-column'], ['tabelle', 'Tabelle', 'list']].map(([k, t, ic]) =>
+              html`<button type="button" key=${k} aria-pressed=${ansicht === k} onClick=${() => setAnsicht(k)}><${Icon} n=${ic} cls="klein" /><span>${t}</span></button>`)}</div></div>
           <div class="karte-inhalt">${ansicht === 'diagramm' ? html`<${Saeulen} daten=${mu} beschriftung=${'Rechnungsvolumen je Monat ' + kz.j} />`
             : html`<div class="tabelle-wrap"><table class="tabelle kompakt"><thead><tr><th>Monat</th><th class="rechts">Rechnungen</th><th class="rechts">Volumen</th></tr></thead>
               <tbody>${mu.map(m => html`<tr><td>${m.lang}</td><td class="rechts num">${m.anzahl}</td><td class="rechts num">${euro(m.wert)}</td></tr>`)}</tbody></table></div>`}</div>

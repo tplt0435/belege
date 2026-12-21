@@ -1,6 +1,6 @@
-// Editor für Rechnungs- und Angebotsentwürfe (automatisches Speichern, Festschreiben mit Nummernvergabe)
+// Editor für Rechnungen und Angebote: Entwürfe (automatisch gesichert) und Bearbeiten gespeicherter Belege; „Speichern“ vergibt die Nummer bzw. legt eine neue Fassung an
 import { html, Icon, useState, useEffect, useRef, geheZu, euro, datum } from '../kern.js';
-import { Feld, Text, Bereich, Auswahl, Zahl, Schalter, Hinweis, Badge, StatusBadge, Karte, toast, fehlerToast, bestaetigen, hinweisDialog, useAutoSpeichern, allesSpeichern } from '../ui.js';
+import { Feld, Text, Bereich, Auswahl, Zahl, Schalter, Hinweis, Badge, StatusBadge, Karte, toast, fehlerToast, bestaetigen, hinweisDialog, useAutoSpeichern } from '../ui.js';
 import { entwurfLoeschenFragen } from './teile.js';
 import { useDaten, ctx } from '../zustand.js';
 import * as G from '../geschaeft.js';
@@ -12,35 +12,41 @@ const erster = d => { const x = L.parseIso(d); return L.iso(new Date(x.getFullYe
 const vormonat = d => { const x = L.parseIso(d); return L.iso(new Date(x.getFullYear(), x.getMonth() - 1, 1)); };
 const leer = b => !b.kundeId && !G.aktivePos(b).length && !b.vertragId && !b.angebotNr;
 
-export function BelegEditor({ typ, id }) {
+export function BelegEditor({ typ, id, modus }) {
+  const bearbeiten = modus === 'bearbeiten';   // gespeicherter Beleg: Arbeitsstand nur auf diesem Gerät, „Speichern“ = neue Fassung
   const { c } = useDaten();
   const liste = typ === 'RE' ? c.rechnungen : c.angebote;
   const gespeichert = liste.find(x => x.id === id);
-  const [b, setB] = useState(() => G.klon(gespeichert));
+  const [b, setB] = useState(() => (bearbeiten ? null : G.klon(gespeichert)));
   const [festLaeuft, setFestLaeuft] = useState(false);
   const bRef = useRef(b); bRef.current = b;
   const re = typ === 'RE';
-  const gesperrt = !!(gespeichert && gespeichert.festschreibenAngefordert);
+  const gesperrt = !bearbeiten && !!(gespeichert && gespeichert.festschreibenAngefordert);
+  const zurListe = re ? 'rechnungen' : 'angebote';
 
-  // Änderungen von außen (anderes Gerät/Abgleich) übernehmen, solange hier nichts offen ist
+  useEffect(() => { if (bearbeiten) A.bearbeitungStarten(typ, id).then(x => setB(x)).catch(e => { fehlerToast(e); geheZu(zurListe + '/' + id, true); }); }, []);
   const auto = useAutoSpeichern(b, {
-    speichern: async x => { const akt = ctx()[re ? 'rechnungen' : 'angebote'].find(y => y.id === x.id); if (!akt || akt.nr) return; await A.entwurfSpeichern(typ, x); },
-    aktiv: !gesperrt,
+    speichern: bearbeiten ? x => A.bearbeitungAblegen(typ, id, x)
+      : async x => { const akt = ctx()[re ? 'rechnungen' : 'angebote'].find(y => y.id === x.id); if (!akt || akt.nr) return; await A.entwurfSpeichern(typ, x); },
+    aktiv: !gesperrt && !!b,
   });
+  // Änderungen von außen (anderes Gerät/Abgleich) übernehmen, solange hier nichts offen ist (nur Entwürfe)
   useEffect(() => {
+    if (bearbeiten) return;
     const ohne = x => JSON.stringify({ ...x, geaendert: 0, erstellt: 0 });
     if (gespeichert && !auto.offen() && ohne(gespeichert) !== ohne(bRef.current)) { const n = G.klon(gespeichert); auto.uebernehmen(n); setB(n); }
   }, [gespeichert && gespeichert.geaendert, gespeichert && gespeichert.festschreibenAngefordert]);
-  // Leere, nie ausgefüllte Entwürfe beim Verlassen entfernen
-  useEffect(() => () => { setTimeout(async () => { const x = ctx()[re ? 'rechnungen' : 'angebote'].find(y => y.id === id); if (x && !x.nr && leer(x)) A.entwurfLoeschen(typ, id, { still: true }).catch(() => {}); }, 400); }, []);
+  // Leere, nie ausgefüllte Entwürfe beim Verlassen still entfernen
+  useEffect(() => () => { if (bearbeiten) return; setTimeout(async () => { const x = ctx()[re ? 'rechnungen' : 'angebote'].find(y => y.id === id); if (x && !x.nr && leer(x)) A.entwurfLoeschen(typ, id, { still: true }).catch(() => {}); }, 400); }, []);
 
-  if (!b) return null;
+  if (!b) return bearbeiten ? html`<div class="seite"><p class="muted small">Wird geöffnet …</p></div>` : null;
+  if (bearbeiten && !gespeichert) return html`<div class="seite"><p class="muted">Der Beleg ist nicht mehr vorhanden.</p></div>`;
   const setze = t => setB(alt => ({ ...alt, ...(typeof t === 'function' ? t(alt) : t) }));
   const k = G.kundeVon(c, b.kundeId);
   const objekte = G.kundenObjekte(k);
-  const v = re ? G.rechnungVoll(c, b) : G.angebotVoll(c, b);
+  const v = re ? G.rechnungVoll(c, { ...b, nr: null }) : G.angebotVoll(c, { ...b, nr: null });
   const fehler = G.pruefen(c, typ, b);
-  const summe = re ? G.reSumme(c, b) : G.angSumme(c, b);
+  const summe = re ? G.reSumme(c, { ...b, nr: null }) : G.angSumme(c, { ...b, nr: null });
   const vertrag = b.vertragId && c.vertraege.find(x => x.id === b.vertragId);
 
   const kundeWaehlen = kid => {
@@ -56,26 +62,29 @@ export function BelegEditor({ typ, id }) {
     posSetzen(i, { leistungId: l.id, text: l.text, einheit: l.einheit || '', preis: kp.preis, ...(re ? {} : { intervall: l.intervall || 'einmalig' }), menge: b.positionen[i].menge || 1 });
   };
 
-  const vorschau = () => A.pdfDatei(typ, b).then(A.oeffnen).catch(e => fehlerToast(e, 'Vorschau'));
+  const vorschau = () => A.pdfDatei(typ, { ...b, nr: null }).then(A.oeffnen).catch(e => fehlerToast(e, 'Vorschau'));
   // Vor dem Löschen offene Eingaben speichern – sonst könnte das verzögerte Speichern den Entwurf wieder anlegen
-  const loeschen = async () => { if (await entwurfLoeschenFragen(typ, gespeichert || b, () => auto.jetzt())) geheZu(re ? 'rechnungen' : 'angebote', true); };
-  const festschreiben = async () => {
+  const loeschen = async () => { if (await entwurfLoeschenFragen(typ, gespeichert || b, () => auto.jetzt())) geheZu(zurListe, true); };
+  const verwerfen = async () => {
+    if (!await bestaetigen('Änderungen verwerfen?', html`<p>Der gespeicherte Stand von ${gespeichert.nr} bleibt unverändert.</p>`, { ok: 'Verwerfen', gefahr: true })) return;
+    await auto.jetzt(); await A.bearbeitungVerwerfen(typ, id); geheZu(zurListe + '/' + id, true);
+  };
+  const speichernKlick = async () => {
     if (!await auto.jetzt()) return;
     const f = G.pruefen(ctx(), typ, bRef.current);
     if (f.length) { hinweisDialog('Noch nicht vollständig', html`<ul class="liste-punkte">${f.map(x => html`<li>${x}</li>`)}</ul>`); return; }
-    const nr = G.naechsteNummerVorschau(ctx(), typ, v.datum);
-    const sync = Sync.aktiv();
-    const ok = await bestaetigen(re ? 'Rechnung festschreiben?' : 'Angebot festschreiben?', html`<div class="stack eng">
-      <p><b>${sync ? 'Voraussichtliche ' : ''}Nummer ${nr}</b> · ${(k || {}).name} · ${re ? euro(summe.gesamt) : G.angBetragText(summe)}</p>
-      <p>Danach ist der Beleg unveränderlich${re ? ' (Korrektur nur per Storno)' : ''}.</p>
-      ${sync && html`<p class="small muted">Die Nummer wird beim Festschreiben mit der zentralen Ablage abgestimmt und ist dadurch auf allen Geräten eindeutig. Ohne Verbindung wird der Beleg vorgemerkt und beim nächsten Abgleich automatisch festgeschrieben.</p>`}</div>`, { ok: 'Festschreiben' });
-    if (!ok) return;
     setFestLaeuft(true);
     try {
+      if (bearbeiten) {
+        const r = await A.bearbeitungSpeichern(typ, id);
+        toast((re ? 'Rechnung ' : 'Angebot ') + r.nr + ' gespeichert', { ton: 'erfolg' });
+        geheZu(zurListe + '/' + id, true);
+        return;
+      }
       const r = await A.festschreiben(typ, id);
-      if (r.vorgemerkt) toast('Keine Verbindung – zum Festschreiben vorgemerkt. Die Nummer wird beim nächsten Abgleich vergeben.', { icon: 'hourglass', dauer: 7000 });
-      else toast((re ? 'Rechnung ' : 'Angebot ') + r.nr + ' festgeschrieben', { ton: 'erfolg' });
-    } catch (e) { fehlerToast(e, 'Festschreiben nicht möglich'); }
+      if (r.vorgemerkt) toast('Ohne Verbindung gespeichert. Die Nummer wird beim nächsten Abgleich vergeben, damit sie auf allen Geräten eindeutig bleibt.', { icon: 'hourglass', dauer: 7000 });
+      else toast((re ? 'Rechnung ' : 'Angebot ') + r.nr + ' gespeichert', { ton: 'erfolg' });
+    } catch (e) { fehlerToast(e, 'Speichern nicht möglich'); }
     finally { setFestLaeuft(false); }
   };
 
@@ -85,24 +94,26 @@ export function BelegEditor({ typ, id }) {
     else if (art === 'dieser') { const von = erster(basis); setze({ von, bis: L.monatsende(von) }); }
     else setze({ von: '', bis: '' });
   };
+  const titel = bearbeiten ? (re ? 'Rechnung ' : 'Angebot ') + gespeichert.nr : (re ? 'Neue Rechnung' : 'Neues Angebot');
+  const unter = bearbeiten ? 'Änderungen werden mit „Speichern“ übernommen · Nummer bleibt ' + gespeichert.nr + ' · neues PDF'
+    : 'Entwurf wird automatisch gesichert · Nummer und PDF entstehen beim Speichern';
 
   return html`<div class="seite">
     <div class="detail-kopf">
       <div class="grow">
-        <div class="row wrap"><h1 class="detail-titel">${re ? 'Rechnungsentwurf' : 'Angebotsentwurf'}</h1><${StatusBadge} s=${gesperrt ? 'Vorgemerkt' : 'Entwurf'} /></div>
-        <div class="small muted">Wird automatisch gespeichert · Nummer wird erst beim Festschreiben vergeben${vertrag ? html` · aus Vertrag <a href=${'#/vertraege/' + vertrag.id}>${vertrag.nr}</a>` : ''}</div>
+        <div class="row wrap"><h1 class="detail-titel">${titel}</h1><${StatusBadge} s=${bearbeiten ? 'In Bearbeitung' : gesperrt ? 'Vorgemerkt' : 'Entwurf'} /></div>
+        <div class="small muted">${unter}${vertrag ? html` · aus Vertrag <a href=${'#/vertraege/' + vertrag.id}>${vertrag.nr}</a>` : ''}</div>
       </div>
-      <!-- Vorschau/Festschreiben: am PC oben, auf dem iPhone ausschließlich in der Leiste über der Navigation (kein Doppel) -->
+      <!-- Vorschau/Speichern: am PC oben, auf dem iPhone ausschließlich in der schwebenden Leiste (kein Doppel) -->
       <div class="aktionen row nur-desktop">
         <button class="btn" onClick=${vorschau}><${Icon} n="eye" />Vorschau</button>
-        ${!gesperrt && html`<button class="btn primary" disabled=${festLaeuft} onClick=${festschreiben}><${Icon} n="lock" />Festschreiben</button>`}
+        ${!gesperrt && html`<button class="btn primary" disabled=${festLaeuft} onClick=${speichernKlick}><${Icon} n="check" />Speichern</button>`}
       </div>
     </div>
 
-    ${gesperrt && html`<div style="margin-bottom:var(--s-4)"><${Hinweis} ton="info" icon="hourglass"><b>Zum Festschreiben vorgemerkt</b> (${new Date(gespeichert.festschreibenAngefordert).toLocaleString('de-DE')}). Sobald eine Verbindung besteht, wird die Nummer automatisch vergeben. Bis dahin ist der Entwurf gesperrt.
-      <div style="margin-top:8px"><button class="btn sm" onClick=${() => A.vormerkungAufheben(typ, id).catch(fehlerToast)}>Vormerkung aufheben</button> <button class="btn sm" onClick=${() => Sync.abgleichen().catch(e => fehlerToast(e))}>Jetzt abgleichen</button></div><//></div>`}
-    ${b.festschreibenFehler && html`<div style="margin-bottom:var(--s-4)"><${Hinweis} ton="fehler"><b>Automatisches Festschreiben war nicht möglich:</b> ${b.festschreibenFehler}<//></div>`}
-
+    ${gesperrt && html`<div style="margin-bottom:var(--s-4)"><${Hinweis} ton="info" icon="hourglass"><b>Gespeichert – wartet auf die Nummer</b> (${new Date(gespeichert.festschreibenAngefordert).toLocaleString('de-DE')}). Sobald eine Verbindung besteht, wird die Nummer automatisch vergeben.
+      <div style="margin-top:8px"><button class="btn sm" onClick=${() => A.vormerkungAufheben(typ, id).catch(fehlerToast)}>Weiter bearbeiten</button> <button class="btn sm" onClick=${() => Sync.abgleichen().catch(e => fehlerToast(e))}>Jetzt abgleichen</button></div><//></div>`}
+    ${b.festschreibenFehler && html`<div style="margin-bottom:var(--s-4)"><${Hinweis} ton="fehler"><b>Speichern war nicht möglich:</b> ${b.festschreibenFehler}<//></div>`}
     <fieldset class="beleg-formular" disabled=${gesperrt}>
     <div class="editor-raster">
       <div class="stack">
@@ -160,21 +171,21 @@ export function BelegEditor({ typ, id }) {
           ${!re && summe.end.erklaerung && html`<p class="micro muted" style="margin-top:var(--s-2)">${summe.end.erklaerung}</p>`}
           ${c.einst.ku && html`<p class="micro muted" style="margin-top:var(--s-3)">Kleinunternehmer – ohne Umsatzsteuer (§ 19 UStG)</p>`}
         <//>
-        ${re && G.zahlungsQRHinweise(c, b).length > 0 && html`<${Hinweis} ton="warn" icon="qr-code"><b>Ohne Zahlungs-QR-Code:</b> ${G.zahlungsQRHinweise(c, b).join(' · ')}. Die Rechnung kann trotzdem festgeschrieben werden; Bankdaten unter Einstellungen → Unternehmen.<//>`}
-        ${fehler.length > 0 ? html`<${Karte} titel="Vor dem Festschreiben"><ul class="pruefliste">${fehler.map(f => html`<li><${Icon} n="circle-alert" cls="klein" />${f}</li>`)}</ul><//>`
-          : html`<${Hinweis} ton="ok">Vollständig – kann festgeschrieben werden.<//>`}
+        ${re && G.zahlungsQRHinweise(c, b).length > 0 && html`<${Hinweis} ton="warn" icon="qr-code"><b>Ohne Zahlungs-QR-Code:</b> ${G.zahlungsQRHinweise(c, b).join(' · ')}. Die Rechnung kann trotzdem gespeichert werden; Bankdaten unter Einstellungen → Unternehmen.<//>`}
+        ${fehler.length > 0 ? html`<${Karte} titel="Vor dem Speichern"><ul class="pruefliste">${fehler.map(f => html`<li><${Icon} n="circle-alert" cls="klein" />${f}</li>`)}</ul><//>`
+          : html`<${Hinweis} ton="ok">Vollständig – kann gespeichert werden.<//>`}
       </div>
     </div>
     </fieldset>
 
     <div class="entwurf-loeschen">
-      <button class="btn danger" disabled=${gesperrt} onClick=${loeschen}><${Icon} n="trash-2" />Entwurf löschen</button>
-      ${gesperrt && html`<span class="small muted">Zum Festschreiben vorgemerkt – zum Löschen zuerst die Vormerkung aufheben.</span>`}
+      ${bearbeiten ? html`<button class="btn" onClick=${verwerfen}><${Icon} n="undo-2" />Änderungen verwerfen</button>`
+        : html`<button class="btn danger" onClick=${loeschen}><${Icon} n="trash-2" />Löschen</button><span class="small muted">Kommt in den Papierkorb und lässt sich dort wiederherstellen.</span>`}
     </div>
 
     <div class="aktionsleiste nur-mobil">
       <button class="btn" onClick=${vorschau}><${Icon} n="eye" />Vorschau</button>
-      ${!gesperrt && html`<button class="btn primary" disabled=${festLaeuft} onClick=${festschreiben}><${Icon} n="lock" />Festschreiben</button>`}
+      ${!gesperrt && html`<button class="btn primary" disabled=${festLaeuft} onClick=${speichernKlick}><${Icon} n="check" />Speichern</button>`}
     </div>
   </div>`;
 }

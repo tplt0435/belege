@@ -51,7 +51,6 @@ export function AngebotSeite({ id }) {
   const regelmaessig = (a.positionen || []).some(p => p.intervall && p.intervall !== 'einmalig');
   const vertraege = c.vertraege.filter(v => v.angebotNr && v.angebotNr === a.nr);
   const rechnungen = c.rechnungen.filter(r => r.angebotNr && r.angebotNr === a.nr);
-  const grund = A.angebotEntfernbar(c, a);
   const entfernen = async () => { if (await angebotEntfernenFragen(a)) geheZu('angebote', true); };
   return html`<div class="seite">
     ${weg && html`<${PapierkorbHinweis} a=${a} />`}
@@ -63,12 +62,13 @@ export function AngebotSeite({ id }) {
       </div>
       <div class="aktionen row">
         <button class="btn" onClick=${() => pdf('teilen')}><${Icon} n="share-2" /><span class="nur-desktop">PDF</span></button>
+        ${!weg && html`<button class="btn" aria-label="Bearbeiten" onClick=${() => geheZu('angebote/' + a.id + '/bearbeiten')}><${Icon} n="pencil" /><span class="nur-desktop">Bearbeiten</span></button>`}
         <button class="btn primary" onClick=${zurRechnung}><${Icon} n="receipt-euro" /><span class="nur-desktop">In Rechnung übernehmen</span><span class="nur-mobil">Rechnung</span></button>
         <${Menue} knopf=${({ umschalten }) => html`<button class="btn icon-only" aria-label="Weitere Aktionen" onClick=${umschalten}><${Icon} n="ellipsis" /></button>`}>
           <button onClick=${() => pdf('oeffnen')}><${Icon} n="eye" />PDF ansehen / drucken</button><button onClick=${() => pdf('herunterladen')}><${Icon} n="download" />PDF herunterladen</button>
           <button onClick=${() => A.versendetSetzen('ANG', a.id, a.versendet ? null : new Date().toISOString()).catch(fehlerToast)}><${Icon} n="send" />${a.versendet ? 'Markierung „versendet“ entfernen' : 'Als versendet markieren'}</button>
           <hr />${regelmaessig && html`<button onClick=${zumVertrag}><${Icon} n="repeat" />Vertrag daraus anlegen</button>`}<button onClick=${kopie}><${Icon} n="copy" />Als neues Angebot kopieren</button>
-          ${!weg && html`<hr /><button class="gefahr" onClick=${entfernen}><${Icon} n="trash-2" />In den Papierkorb</button>`}
+          ${!weg && html`<hr /><button class="danger" onClick=${entfernen}><${Icon} n="trash-2" />Löschen</button>`}
         <//>
       </div>
     </div>
@@ -89,8 +89,8 @@ export function AngebotSeite({ id }) {
       </div>
     </div>
     ${!weg && html`<div class="entwurf-loeschen">
-      <button class="btn danger" disabled=${!!grund} onClick=${entfernen}><${Icon} n="trash-2" />In den Papierkorb</button>
-      <span class="small muted">${grund || 'Nicht endgültig gelöscht: Im Papierkorb jederzeit wiederherstellbar, die Nummer bleibt vergeben.'}</span>
+      <button class="btn danger" onClick=${entfernen}><${Icon} n="trash-2" />Löschen</button>
+      <span class="small muted">Kommt in den Papierkorb und lässt sich dort wiederherstellen.</span>
     </div>`}
   </div>`;
 }

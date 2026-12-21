@@ -1,4 +1,4 @@
-// Rechnungen: Liste, Detail (festgeschrieben), importierte Rechnungen, Entwurf → Editor
+// Rechnungen: Liste, Detail (gespeichert), importierte Rechnungen, Entwurf → Editor
 import { html, Icon, useState, useEffect, useStore, geheZu, euro, datum } from '../kern.js';
 import { Badge, StatusBadge, Leer, Menue, Karte, Hinweis, SeitenKopf, Segment, FilterLeiste, app, toast, fehlerToast, dialog, bestaetigen, Feld, Zahl, Text } from '../ui.js';
 import { useDaten, ctx } from '../zustand.js';
@@ -8,17 +8,17 @@ import * as DB from '../speicher.js';
 import { BelegEditor } from './beleg.js';
 import { Papier, BelegListe, sortiereBelege, pdfMachen, PdfFassung } from './teile.js';
 import { neu } from '../neu.js';
-import { PapierkorbBanner, PapierkorbVerweis, rechnungEntfernenFragen, papierkorbAnzahl } from './papierkorb.js';
+import { PapierkorbBanner, PapierkorbVerweis, papierkorbAnzahl } from './papierkorb.js';
+import { inPapierkorbVerschieben } from './teile.js';
 
 const L = globalThis.Logik;
-const FILTER = [['alle', 'Alle'], ['entwurf', 'Entwürfe'], ['offen', 'Offen'], ['ueberfaellig', 'Überfällig'], ['bezahlt', 'Bezahlt'], ['storno', 'Storniert']];
+const FILTER = [['alle', 'Alle'], ['entwurf', 'Entwürfe'], ['offen', 'Offen'], ['ueberfaellig', 'Überfällig'], ['bezahlt', 'Bezahlt']];
 function passt(i, r, f) {
   if (f === 'alle') return true;
   if (f === 'entwurf') return !r.nr;
   if (f === 'offen') return i.offen > 0;
   if (f === 'ueberfaellig') return i.status === 'Überfällig';
   if (f === 'bezahlt') return i.status === 'Bezahlt';
-  if (f === 'storno') return i.status === 'Storno' || i.status === 'Storniert';
   return true;
 }
 
@@ -61,6 +61,7 @@ export function RechnungSeite({ id }) {
   const { c } = useDaten();
   const r = c.rechnungen.find(x => x.id === id);
   if (!r) return html`<div class="seite"><${Leer} icon="receipt-euro" titel="Rechnung nicht gefunden" text="Sie wurde gelöscht oder ist auf diesem Gerät noch nicht vorhanden." aktion=${html`<a class="btn" href="#/rechnungen">Zu den Rechnungen</a>`} /></div>`;
+  if (!r.nr && A.imPapierkorb(r)) return html`<div class="seite"><${PapierkorbBanner} typ="RE" b=${r} zurueck="papierkorb" /><div class="detail-kopf"><div class="grow"><h1 class="detail-titel">Rechnungsentwurf</h1><div class="small muted">${G.reInfo(c, r).kunde.name || 'Kein Kunde'}</div></div></div><div class="beleg-raster"><div class="stack"><${Papier} typ="RE" b=${r} c=${c} /></div></div></div>`;
   if (!r.nr) return html`<${BelegEditor} typ="RE" id=${id} key=${id} />`;
   return html`<${RechnungDetail} r=${r} c=${c} />`;
 }
@@ -89,22 +90,11 @@ function RechnungDetail({ r, c }) {
   const storno = r.art === 'storno';
   const v = G.rechnungVoll(c, r);
   const [tab, setTab] = useState('beleg');
-  const darfZurueck = G.darfZuruecknehmen(c, r);
   const pdf = was => pdfMachen('RE', r, was);
   const vertrag = r.vertragId && c.vertraege.find(x => x.id === r.vertragId);
   const stornoBeleg = r.storniertDurch && c.rechnungen.find(x => x.nr === r.storniertDurch);
   const original = storno && c.rechnungen.find(x => x.nr === r.stornoVon);
 
-  const doStorno = async () => {
-    const ok = await bestaetigen('Rechnung stornieren?', html`<p>Es wird eine <b>Stornorechnung mit eigener, neuer Nummer</b> und negativen Beträgen erstellt. Die Rechnung ${r.nr} bleibt unverändert erhalten und wird als storniert gekennzeichnet.</p><p class="small muted">Danach kann eine korrigierte Rechnung neu erstellt werden.</p>`, { ok: 'Stornorechnung erstellen', gefahr: true, eingabe: { label: 'Zur Bestätigung die Rechnungsnummer eingeben', erwartet: r.nr } });
-    if (!ok) return;
-    try { const s = await A.stornieren(r.id); toast('Stornorechnung ' + s.nr + ' erstellt'); if (s.id) geheZu('rechnungen/' + s.id); } catch (e) { fehlerToast(e); }
-  };
-  const doZurueck = async () => {
-    const ok = await bestaetigen('Letzte Rechnung zurücknehmen?', html`<p>Nur für eine <b>versehentlich festgeschriebene Rechnung, die noch nicht versendet wurde</b>. ${r.nr} wird wieder zum Entwurf; die Nummer wird beim nächsten Festschreiben erneut vergeben.</p><p class="small muted">Bereits versendete Rechnungen bitte stornieren.</p>`, { ok: 'Zurücknehmen', gefahr: true, eingabe: { label: 'Zur Bestätigung die Rechnungsnummer eingeben', erwartet: r.nr } });
-    if (!ok) return;
-    try { await A.zuruecknehmen(r.id); toast(r.nr + ' ist wieder ein Entwurf'); } catch (e) { fehlerToast(e); }
-  };
   const folge = async () => { try { const e = await A.neuerEntwurf('RE', G.folgeEntwurf(c, r)); toast('Entwurf für den Folgemonat angelegt'); geheZu('rechnungen/' + e.id); } catch (e) { fehlerToast(e); } };
   const kopie = async () => { try { const e = G.folgeEntwurf(c, r); Object.assign(e, { von: r.von, bis: r.bis, datum: L.heute() }); await A.neuerEntwurf('RE', e); toast('Kopie als Entwurf angelegt'); geheZu('rechnungen/' + e.id); } catch (e) { fehlerToast(e); } };
   const zahlungWeg = async z => {
@@ -113,7 +103,9 @@ function RechnungDetail({ r, c }) {
   };
 
   const schritte = [
-    { t: 'Festgeschrieben', d: (r.festgeschrieben || '').slice(0, 10) || r.datum, icon: 'lock', ton: 'info', info: r.historisch ? 'importiert' : 'Inhalt und Nummer gesperrt' },
+    ...(r.historisch ? [{ t: 'Importiert', d: r.datum, icon: 'file-down', ton: 'info' }]
+      : (r.vorFassungen || []).map(f => ({ t: f.fassung === 1 ? 'Gespeichert' : 'Bearbeitet und gespeichert', d: (f.gespeichert || '').slice(0, 10), icon: 'check', ton: 'neutral', info: 'Fassung ' + f.fassung }))
+        .concat({ t: (r.fassung || 1) > 1 ? 'Bearbeitet und gespeichert' : 'Gespeichert', d: (r.festgeschrieben || '').slice(0, 10) || r.datum, icon: 'check', ton: 'info', info: (r.fassung || 1) > 1 ? 'aktuelle Fassung ' + r.fassung : '' })),
     ...(r.versendet ? [{ t: 'Als versendet markiert', d: r.versendet.slice(0, 10), icon: 'send', ton: 'info' }] : []),
     ...(r.zahlungen || []).map(z => ({ t: `Zahlung ${euro(z.betrag)}`, d: z.datum, icon: 'hand-coins', ton: 'ok', info: [z.art, z.notiz].filter(Boolean).join(' · ') })),
     ...(r.storniertDurch ? [{ t: 'Storniert durch ' + r.storniertDurch, d: stornoBeleg ? stornoBeleg.datum : '', icon: 'ban', ton: 'neutral' }] : []),
@@ -122,8 +114,9 @@ function RechnungDetail({ r, c }) {
   ];
 
   const weg = A.imPapierkorb(r);
-  const kannWeg = !weg && !A.rechnungEntfernbar(c, r);
-  const entfernen = async () => { if (await rechnungEntfernenFragen(r)) geheZu('rechnungen', true); };
+  const kannWeg = !weg;
+  const entfernen = async () => { if (await inPapierkorbVerschieben('RE', r)) geheZu('rechnungen', true); };
+  const bearbeiten = () => geheZu('rechnungen/' + r.id + '/bearbeiten');
   return html`<div class="seite">
     ${weg && html`<${PapierkorbBanner} typ="RE" b=${r} zurueck="papierkorb" />`}
     <div class="detail-kopf">
@@ -135,16 +128,15 @@ function RechnungDetail({ r, c }) {
       <div class="aktionen row">
         ${!r.historisch && html`<button class="btn" onClick=${() => pdf('teilen')}><${Icon} n="share-2" /><span class="nur-desktop">PDF</span></button>`}
         ${r.historisch && r.dateiId && html`<button class="btn" onClick=${() => originalOeffnen(r, true)}><${Icon} n="file-text" /><span class="nur-desktop">Original</span></button>`}
+        ${!weg && G.bearbeitbar(r) && html`<button class="btn" aria-label="Bearbeiten" onClick=${bearbeiten}><${Icon} n="pencil" /><span class="nur-desktop">Bearbeiten</span></button>`}
         ${!storno && !r.storniertDurch && i.offen > 0 && html`<button class="btn primary" onClick=${() => zahlungDialog(r, c)}><${Icon} n="hand-coins" />Zahlung</button>`}
         <${Menue} knopf=${({ umschalten }) => html`<button class="btn icon-only" aria-label="Weitere Aktionen" onClick=${umschalten}><${Icon} n="ellipsis" /></button>`}>
           ${!r.historisch && html`<button onClick=${() => pdf('oeffnen')}><${Icon} n="eye" />PDF ansehen / drucken</button><button onClick=${() => pdf('herunterladen')}><${Icon} n="download" />PDF herunterladen</button>`}
           ${r.historisch && r.dateiId && html`<button onClick=${() => originalOeffnen(r, false)}><${Icon} n="share-2" />Original-Dokument teilen</button>`}
           <button onClick=${() => A.versendetSetzen('RE', r.id, r.versendet ? null : new Date().toISOString()).catch(fehlerToast)}><${Icon} n="send" />${r.versendet ? 'Markierung „versendet“ entfernen' : 'Als versendet markieren'}</button>
           ${!storno && html`<hr /><button onClick=${folge}><${Icon} n="calendar-clock" />Kopie für Folgemonat</button><button onClick=${kopie}><${Icon} n="copy" />Als Vorlage kopieren</button>`}
-          ${!storno && !r.storniertDurch && html`<hr /><button class="danger" onClick=${doStorno}><${Icon} n="ban" />Rechnung stornieren</button>`}
-          ${kannWeg && html`<hr /><button class="danger" onClick=${entfernen}><${Icon} n="trash-2" />In den Papierkorb</button>`}
-          ${darfZurueck && html`<button class="danger" onClick=${doZurueck}><${Icon} n="rotate-ccw" />Letzte Rechnung zurücknehmen</button>`}
-          ${r.historisch && html`<hr /><button onClick=${() => geheZu('rechnungen/import?id=' + r.id)}><${Icon} n="pencil" />Erfasste Angaben korrigieren</button><button class="danger" onClick=${() => importEntfernen(r)}><${Icon} n="trash-2" />Import entfernen</button>`}
+          ${r.historisch && html`<hr /><button onClick=${() => geheZu('rechnungen/import?id=' + r.id)}><${Icon} n="pencil" />Erfasste Angaben korrigieren</button>`}
+          ${kannWeg && html`<hr /><button class="danger" onClick=${entfernen}><${Icon} n="trash-2" />Löschen</button>`}
         <//>
       </div>
     </div>
@@ -173,15 +165,15 @@ function RechnungDetail({ r, c }) {
           ${r.angebotNr && html`<div class="kontakt-link"><${Icon} n="file-pen-line" cls="klein" />Angebot ${r.angebotNr}</div>`}
           ${stornoBeleg && html`<a class="kontakt-link" href=${'#/rechnungen/' + stornoBeleg.id}><${Icon} n="ban" cls="klein" />Stornorechnung ${stornoBeleg.nr}</a>`}</div><//>`}
         <${Notiz} typ="RE" b=${r} />
-        ${kannWeg && html`<div class="papierkorb-aktion"><button class="btn danger" onClick=${entfernen}><${Icon} n="trash-2" />In den Papierkorb</button>
-          <span class="small muted">Rechnung und Storno bleiben vollständig erhalten und lassen sich jederzeit wiederherstellen.</span></div>`}
+        ${kannWeg && html`<div class="papierkorb-aktion"><button class="btn danger" onClick=${entfernen}><${Icon} n="trash-2" />Löschen</button>
+          <span class="small muted">Kommt in den Papierkorb und lässt sich dort wiederherstellen.</span></div>`}
         ${i.status === 'Überfällig' && html`<${Hinweis} ton="warn"><b>Zahlung überfällig.</b> Die App versendet nichts automatisch – bitte den Kunden selbst erinnern.<//>`}
       </div>
     </div>
   </div>`;
 }
 
-// Interne Notiz (änderbar auch bei festgeschriebenen Belegen, erscheint nicht auf dem Beleg)
+// Interne Notiz (direkt änderbar, ohne neue Fassung; erscheint nicht auf dem Beleg)
 export function Notiz({ typ, b }) {
   const [t, setT] = useState(b.notizIntern || '');
   useEffect(() => setT(b.notizIntern || ''), [b.notizIntern]);
@@ -212,11 +204,4 @@ function HistorischInfo({ r }) {
     ${(r.positionen || []).length > 0 && html`<div class="tabelle-wrap" style="margin-top:var(--s-4)"><table class="tabelle kompakt"><thead><tr><th>Leistung</th><th class="rechts">Betrag</th></tr></thead>
       <tbody>${r.positionen.map(p => html`<tr><td>${p.text}</td><td class="rechts num">${euro(L.posBetrag(p))}</td></tr>`)}</tbody></table></div>`}
   <//>`;
-}
-async function importEntfernen(r) {
-  if (r.zahlungen && r.zahlungen.length) { toast('Bitte zuerst die Zahlungen entfernen.', { ton: 'fehler' }); return; }
-  const ok = await bestaetigen('Import entfernen?', html`<p>Die importierte Rechnung ${r.nr} wird aus der App entfernt (z. B. weil sie doppelt oder falsch importiert wurde). Die Nummer bleibt im Nummernregister und wird nie neu vergeben.</p>`,
-    { ok: 'Entfernen', gefahr: true, eingabe: { label: 'Zur Bestätigung die Rechnungsnummer eingeben', erwartet: r.nr } });
-  if (!ok) return;
-  try { await DB.loesche('rechnungen', r.id); toast('Import entfernt'); geheZu('rechnungen', true); } catch (e) { fehlerToast(e); }
 }

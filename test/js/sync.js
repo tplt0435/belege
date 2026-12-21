@@ -168,7 +168,7 @@ async function dateiHochladenGeprueft(d) {
   await gh.schreiben(pfad, await K.verschluesseln(d, key), null, 'Original-PDF · ' + konfig.geraet);
   const f = await gh.lesen(pfad);
   const z = f ? await K.entschluesseln(f.bytes, key) : null;
-  if (!z || z.hash !== d.hash || z.base64 !== d.base64) throw new Error('Das Original-PDF konnte nicht sicher in der zentralen Ablage gespeichert werden. Es wurde nichts festgeschrieben.');
+  if (!z || z.hash !== d.hash || z.base64 !== d.base64) throw new Error('Das Original-PDF konnte nicht sicher in der zentralen Ablage gespeichert werden. Es wurde nichts gespeichert.');
 }
 // Eine fehlende Datei aus der zentralen Ablage holen (und auf dem Gerät ablegen) → Datei oder null
 export async function dateiHolen(id) {
@@ -191,7 +191,8 @@ async function dateienAbgleichen() {
   }
   const st = await DB.stand();
   const benoetigt = new Set([...Object.values(st.rechnungen || {}), ...Object.values(st.angebote || {})]
-    .flatMap(r => [r.dateiId, r.original && r.original.id, r.rekonstruktion && r.rekonstruktion.id]).filter(Boolean));
+    .flatMap(r => [r.dateiId, r.original && r.original.id, r.rekonstruktion && r.rekonstruktion.id,
+      ...(r.vorFassungen || []).flatMap(v => [v.original && v.original.id, v.rekonstruktion && v.rekonstruktion.id])]).filter(Boolean));   // v3.3: auch PDFs früherer Fassungen
   for (const id of benoetigt) {
     if (lokalIds.has(id) || !fern.has(id)) continue;
     const f = await gh.lesen(DATEI_ORDNER + '/' + id + '.enc');
@@ -203,6 +204,17 @@ async function dateienAbgleichen() {
 /* ---------- Vorgänge mit Nummernvergabe ----------
    Mit Abgleich: nur online, auf dem zentralen Stand (eindeutig). Ohne Abgleich: lokal in einem Schreibvorgang. */
 export class OfflineFehler extends Error { constructor() { super('Keine Verbindung zur zentralen Ablage.'); this.name = 'OfflineFehler'; } }
+// Vorgang nur auf dem Gerät (ohne Nummernvergabe, z. B. neue Fassung eines gespeicherten Belegs): Original-PDF zuerst lokal sichern,
+// dann den Stand schreiben. Die zentrale Ablage erhält Stand und PDF beim nächsten Abgleich.
+export async function vorgangLokal(op) {
+  const lok = await DB.stand();
+  const neu = klon(lok);
+  const erg = op(neu);
+  await O.originaleSichern(neu, [lok], O.lokalSichernGeprueft);
+  const r = await DB.standUebernehmen(neu, lok, { art: 'vorgang' });
+  if (r.uebersprungen.length) throw new Error('Die Daten wurden gleichzeitig geändert – bitte erneut versuchen.');
+  return erg;
+}
 export async function vorgang(op) {
   if (!aktiv()) {
     const lok = await DB.stand();

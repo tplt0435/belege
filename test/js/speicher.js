@@ -2,7 +2,7 @@
 // Schreibvorgang gespeichert (alles oder nichts, durability strict). Erst danach gilt sie als gespeichert.
 // Die Datenbank der bisherigen App („belege“) wird hier NIE geöffnet oder verändert – siehe uebernahme.js.
 
-import { papierkorbZusammen, loeschRegister, loeschSchluessel, endgueltigLoeschbar, loeschAktiv, loeschungGilt, heuteLokal } from './merge.js';
+import { papierkorbZusammen, loeschRegister, loeschSchluessel, endgueltigLoeschbar, loeschAktiv, loeschungGilt } from './merge.js';
 
 export const NAME = 'derletal-test';
 const VERSION = 1;
@@ -46,19 +46,21 @@ export function tx(stores, mode, fn) {
 }
 export const req = r => new Promise((res, rej) => { r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error); });
 
-/* ---------- Schutz festgeschriebener Belege ----------
-   Ein Beleg mit Nummer darf nie durch einen Entwurf oder einen Beleg mit anderer Nummer ersetzt werden
-   und bleibt inhaltlich unverändert. Erlaubt sind nur Zahlungen, Status, Storno-Vermerk, Original-Dokument. */
+/* ---------- Schutz gespeicherter Belege ----------
+   Ein Beleg mit Nummer darf nie durch einen Entwurf oder einen Beleg mit anderer Nummer ersetzt werden. Sein Inhalt ändert sich
+   nur über eine neue Fassung (v3.3: „Bearbeiten“ → „Speichern“, b.fassung steigt, das alte Original-PDF bleibt in b.vorFassungen).
+   Ohne neue Fassung sind nur Zahlungen, Status, Notiz, Papierkorb-Vermerke usw. änderbar. */
 export const BELEG_ERLAUBT = new Set(['zahlungen', 'storniertDurch', 'status', 'geaendert', 'dateiId', 'dateiName', 'erinnerung', 'notizIntern', 'versendet', 'entfernt', 'wiederhergestellt', 'entferntGeraet', 'entferntStatus', 'rekonstruktion']);
 const nrKey = nr => String(nr || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
 function pruefeBeleg(alt, neu, opt) {
   if (!alt || !alt.nr) return;
   if (opt && opt.nrFrei && nrKey(opt.nrFrei) === nrKey(alt.nr)) return;      // „Rechnung zurücknehmen“
   if (alt.historisch && neu && neu.historisch) return;                        // Korrektur importierter Rechnungen
-  if (!neu || nrKey(neu.nr) !== nrKey(alt.nr)) throw new Error('Der festgeschriebene Beleg ' + alt.nr + ' kann nicht überschrieben werden');
+  if (!neu || nrKey(neu.nr) !== nrKey(alt.nr)) throw new Error('Der gespeicherte Beleg ' + alt.nr + ' kann nicht durch einen anderen ersetzt werden');
+  if ((neu.fassung || 1) > (alt.fassung || 1)) return;                         // neue Fassung (bearbeitet und neu gespeichert)
   for (const k of new Set([...Object.keys(alt), ...Object.keys(neu)])) {
     if (BELEG_ERLAUBT.has(k)) continue;
-    if (JSON.stringify(alt[k]) !== JSON.stringify(neu[k])) throw new Error('Der festgeschriebene Beleg ' + alt.nr + ' ist unveränderlich (Feld „' + k + '“)');
+    if (JSON.stringify(alt[k]) !== JSON.stringify(neu[k])) throw new Error('Der gespeicherte Beleg ' + alt.nr + ' lässt sich nur über „Bearbeiten“ ändern (Feld „' + k + '“)');
   }
 }
 const istBeleg = s => s === 'rechnungen' || s === 'angebote';
@@ -83,8 +85,8 @@ export async function schreiben(aenderungen, opt = {}) {
       const st = t.objectStore(a.s);
       if (istBeleg(a.s) && !opt.ohneSchutz) {
         const alt = await req(st.get(a.loeschen ? a.id : a.obj.id));
-        if (a.loeschen && opt.endgueltig) { if (alt && !endgueltigLoeschbar(alt, heuteLokal())) throw new Error('Dieser Beleg unterliegt der Aufbewahrungspflicht und kann noch nicht endgültig gelöscht werden.'); }
-        else if (a.loeschen) { if (alt && alt.nr && !alt.historisch && !opt.nrFrei) throw new Error('Festgeschriebene Belege können nicht gelöscht werden'); }
+        if (a.loeschen && opt.endgueltig) { if (alt && !endgueltigLoeschbar(alt)) throw new Error('Endgültig gelöscht werden nur Belege im Papierkorb.'); }
+        else if (a.loeschen) { if (alt && alt.nr && !alt.historisch && !opt.nrFrei) throw new Error('Gespeicherte Belege werden zuerst in den Papierkorb verschoben.'); }
         else pruefeBeleg(alt, a.obj, opt);
       }
       if (a.loeschen) st.delete(a.id); else st.put(a.obj);

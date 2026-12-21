@@ -16,7 +16,7 @@ function Anleitung() {
     <p>Ihre Daten werden in einem <b>privaten GitHub-Repository</b> abgelegt, das nur Ihnen gehört. GitHub ist dafür dauerhaft <b>kostenlos</b> (keine Kreditkarte, kein Abo). Alle Daten werden <b>auf dem Gerät mit Ihrem Passwort verschlüsselt</b> (AES-256) – GitHub sieht nur unlesbare Dateien.</p>
     <p>Abgeglichen wird automatisch: kurz nach jeder Änderung, beim Öffnen der App, wenn wieder Internet da ist und jede Minute, solange die App offen ist. Ohne Internet arbeiten Sie normal weiter; der Abgleich folgt später.</p>
     <p class="muted"><b>Einschränkung iPhone:</b> iOS erlaubt Web-Apps keinen Abgleich im Hintergrund. Abgeglichen wird, sobald die App geöffnet ist (das dauert wenige Sekunden). Am PC ebenso, solange Derletal im Browser geöffnet ist.</p>
-    <p class="muted">Rechnungsnummern werden beim Festschreiben mit der zentralen Ablage abgestimmt – so kann keine Nummer doppelt vergeben werden. Ohne Internet wird der Beleg vorgemerkt und beim nächsten Abgleich festgeschrieben.</p>
+    <p class="muted">Rechnungsnummern werden beim Speichern mit der zentralen Ablage abgestimmt – so kann keine Nummer doppelt vergeben werden. Ohne Internet wird der Beleg gespeichert und erhält seine Nummer beim nächsten Abgleich.</p>
   </div><//>`;
 }
 
@@ -107,7 +107,7 @@ function Verlauf() {
     const n = s => Object.keys(alt.stand[s] || {}).length;
     const ok = await bestaetigen('Version wiederherstellen?', html`<div class="stack eng"><p>Stand vom <b>${zeit(alt.zeit || v.zeit)}</b>${alt.geraet ? ' (' + alt.geraet + ')' : ''}: ${n('kunden')} Kunden, ${Object.values(alt.stand.rechnungen || {}).filter(r => r.nr).length} Rechnungen, ${n('angebote')} Angebote.</p>
       <p class="small">Dieser Stand wird als neue Version gespeichert und auf alle Geräte übertragen. Der heutige Stand bleibt im Verlauf erhalten und kann ebenfalls wiederhergestellt werden. Vergebene Rechnungsnummern werden nie erneut vergeben.</p>
-      <p class="small"><b>Festgeschriebene Rechnungen und Angebote, die nach diesem Stand ausgestellt wurden, bleiben erhalten.</b></p></div>`,
+      <p class="small"><b>Gespeicherte Rechnungen und Angebote, die nach diesem Stand entstanden sind, bleiben erhalten.</b></p></div>`,
       { ok: 'Wiederherstellen', gefahr: true, eingabe: { label: 'Zur Bestätigung WIEDERHERSTELLEN eingeben', erwartet: 'WIEDERHERSTELLEN' } });
     if (!ok) return;
     try { await jetztSichern('Vor Wiederherstellung einer Version'); await Sync.versionWiederherstellen(v.sha); await laden(); toast('Version wiederhergestellt'); laden2(); } catch (e) { fehlerToast(e); }
@@ -220,15 +220,16 @@ export function KonflikteSeite() {
       await DB.speichere(k.store, e); await erledigt(k.id); toast('Als neuer Entwurf angelegt'); geheZu((k.store === 'rechnungen' ? 'rechnungen/' : 'angebote/') + e.id); } catch (e) { fehlerToast(e); }
   };
   const trotzdemLoeschen = async k => {
-    try { const r = await DB.hole(k.store, k.satzId); if (r && r.nr && !r.historisch) throw new Error('Festgeschriebene Belege können nicht gelöscht werden.'); await DB.loesche(k.store, k.satzId); await erledigt(k.id); toast('Gelöscht'); } catch (e) { fehlerToast(e); }
+    try { const r = await DB.hole(k.store, k.satzId); if (r && r.nr && !r.historisch) throw new Error('Gespeicherte Belege bitte über „Löschen“ in den Papierkorb verschieben.'); await DB.loesche(k.store, k.satzId); await erledigt(k.id); toast('Gelöscht'); } catch (e) { fehlerToast(e); }
   };
   return html`<div class="seite schmal">
     <${SeitenKopf} titel="Abweichungen prüfen" untertitel="Auf zwei Geräten wurde dasselbe unterschiedlich geändert. Nichts ist verloren: Die Daten zeigen die zentrale Fassung, Ihre Fassung ist hier gespeichert." />
     ${!konflikte.length ? html`<${Hinweis} ton="ok">Keine offenen Abweichungen.<//>` : html`<div class="stack">${konflikte.slice().sort((a, b) => b.zeit.localeCompare(a.zeit)).map(k => html`<${Karte} key=${k.id}
       titel=${`${STORE_TEXT[k.store] || k.store}: ${satzName(k) || ''}`} untertitel=${`${zeit(k.zeit)} · dieses Gerät (${k.geraet}) vs. ${k.fernGeraet || 'anderes Gerät'}`}>
       <div class="stack">
-        ${k.art === 'festgeschrieben' ? html`<p class="small">Der Beleg wurde auf dem anderen Gerät <b>festgeschrieben</b>, während er hier noch als Entwurf geändert wurde. Der festgeschriebene Stand gilt. Ihre Änderungen können als neuer Entwurf übernommen werden.</p>`
-          : k.art === 'erhalten' ? html`<p class="small">Dieser <b>festgeschriebene</b> Beleg fehlte auf einem Gerät (z. B. nach dem Einspielen eines älteren Stands). Ausgestellte Belege werden nie durch den Abgleich gelöscht – er wurde <b>erhalten</b>. Bitte kurz prüfen.</p>`
+        ${k.art === 'festgeschrieben' ? html`<p class="small">Der Beleg wurde auf dem anderen Gerät <b>gespeichert</b>, während er hier noch als Entwurf geändert wurde. Der gespeicherte Stand gilt. Ihre Änderungen können als neuer Entwurf übernommen werden.</p>`
+          : k.art === 'fassung' ? html`<p class="small">Der Beleg wurde auf beiden Geräten fast gleichzeitig <b>bearbeitet und gespeichert</b>. Es gilt eine Fassung; Ihre ist hier aufbewahrt und kann als neuer Entwurf übernommen werden.</p>`
+          : k.art === 'erhalten' ? html`<p class="small">Dieser <b>gespeicherte</b> Beleg fehlte auf einem Gerät (z. B. nach dem Einspielen eines älteren Stands). Ausgestellte Belege werden nie durch den Abgleich gelöscht – er wurde <b>erhalten</b>. Bitte kurz prüfen.</p>`
           : k.art === 'loeschen' ? html`<p class="small">Der Datensatz wurde auf einem Gerät gelöscht und auf dem anderen geändert. Er wurde zur Sicherheit <b>behalten</b>.</p>`
           : k.art === 'papierkorb' ? html`<p class="small">Das Angebot wurde fast gleichzeitig auf einem Gerät <b>in den Papierkorb verschoben</b> und auf dem anderen <b>wiederhergestellt</b>. Es gilt die spätere Aktion. Bei Bedarf unter „Angebote“ erneut verschieben oder im Papierkorb wiederherstellen.</p>`
           : html`<div class="tabelle-wrap"><table class="tabelle kompakt"><thead><tr><th>Feld</th><th>Jetzt gültig</th><th>Ihre Fassung</th></tr></thead>
@@ -236,7 +237,7 @@ export function KonflikteSeite() {
         <div class="row wrap">
           <button class="btn primary" onClick=${() => erledigt(k.id)}><${Icon} n="check" />Gültige Fassung behalten</button>
           ${k.art === 'feld' && html`<button class="btn" onClick=${() => meineUebernehmen(k)}>Meine Fassung übernehmen</button>`}
-          ${k.art === 'festgeschrieben' && k.lokal && html`<button class="btn" onClick=${() => alsEntwurf(k)}>Meine Änderungen als neuen Entwurf</button>`}
+          ${(k.art === 'festgeschrieben' || k.art === 'fassung') && k.lokal && html`<button class="btn" onClick=${() => alsEntwurf(k)}>Meine Änderungen als neuen Entwurf</button>`}
           ${k.art === 'loeschen' && html`<button class="btn ghost danger" onClick=${() => trotzdemLoeschen(k)}>Doch löschen</button>`}
         </div>
       </div><//>`)}</div>`}

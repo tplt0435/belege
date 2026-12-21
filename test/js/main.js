@@ -9,6 +9,7 @@ import * as G from './geschaeft.js';
 import { Uebersicht } from './seiten/uebersicht.js';
 import { RechnungenListe, RechnungSeite } from './seiten/rechnungen.js';
 import { AngeboteListe, AngebotSeite } from './seiten/angebote.js';
+import { BelegEditor } from './seiten/beleg.js';
 import { VertraegeListe, VertragSeite } from './seiten/vertraege.js';
 import { KundenListe, KundeSeite } from './seiten/kunden.js';
 import { ObjekteListe, ObjektSeite } from './seiten/objekte.js';
@@ -41,8 +42,10 @@ const ROUTEN = [
   ['rechnungen/import', () => html`<${ImportSeite} art="pdf" />`, () => ({ titel: 'Rechnungen importieren', brot: [['rechnungen', 'Rechnungen']], zurueck: 'rechnungen' })],
   ['rechnungen/scan', () => html`<${ImportSeite} art="scan" />`, () => ({ titel: 'Rechnung scannen', brot: [['rechnungen', 'Rechnungen']], zurueck: 'rechnungen' })],
   ['rechnungen/:id', p => html`<${RechnungSeite} id=${p.id} key=${p.id} />`, p => ({ titel: belegTitel('rechnungen', p.id, 'Rechnungsentwurf'), brot: [['rechnungen', 'Rechnungen']], zurueck: 'rechnungen' })],
+  ['rechnungen/:id/bearbeiten', p => html`<${BelegEditor} typ="RE" id=${p.id} modus="bearbeiten" key=${'b' + p.id} />`, p => ({ titel: 'Bearbeiten', brot: [['rechnungen', 'Rechnungen']], zurueck: 'rechnungen/' + p.id })],
   ['angebote', () => html`<${AngeboteListe} />`, () => ({ titel: 'Angebote' })],
   ['angebote/:id', p => html`<${AngebotSeite} id=${p.id} key=${p.id} />`, p => ({ titel: belegTitel('angebote', p.id, 'Angebotsentwurf'), brot: [['angebote', 'Angebote']], zurueck: 'angebote' })],
+  ['angebote/:id/bearbeiten', p => html`<${BelegEditor} typ="ANG" id=${p.id} modus="bearbeiten" key=${'b' + p.id} />`, p => ({ titel: 'Bearbeiten', brot: [['angebote', 'Angebote']], zurueck: 'angebote/' + p.id })],
   ['vertraege', () => html`<${VertraegeListe} />`, () => ({ titel: 'Verträge' })],
   ['vertraege/:id', p => html`<${VertragSeite} id=${p.id} key=${p.id} />`, p => ({ titel: (c().vertraege.find(v => v.id === p.id) || {}).nr || 'Vertrag', brot: [['vertraege', 'Verträge']], zurueck: 'vertraege' })],
   ['kunden', () => html`<${KundenListe} />`, () => ({ titel: 'Kunden' })],
@@ -188,11 +191,20 @@ function TabLeiste({ basis, ueberfaellig }) {
   const aktiv = tabIndex(basis);
   // dezentes haptisches Signal nur, wo der Browser es wirklich anbietet (iOS/Safari: nicht vorhanden → nichts)
   const tippen = i => { if (i !== aktiv) haptik('auswahl'); };
+  // Flüssige Hervorhebung (Liquid Glass): Die Glaslinse gleitet per CSS-Übergang zum neuen Tab und dehnt sich dabei
+  // kurz in Laufrichtung – wie ein Tropfen, der mitgezogen wird. Nur transform; bei reduzierter Bewegung entfällt die Dehnung.
+  const linse = useRef(), vorher = useRef(aktiv);
+  useEffect(() => {
+    const el = linse.current, von = vorher.current; vorher.current = aktiv;
+    if (!el || von === aktiv || typeof el.animate !== 'function' || matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+    const weite = Math.min(Math.abs(aktiv - von), 3), sx = 1 + .1 + .04 * weite, sy = 1 - .06 - .01 * weite;
+    el.animate([{ transform: 'none' }, { transform: `scale(${sx}, ${sy})`, offset: .38 }, { transform: 'none' }], { duration: 460, easing: 'cubic-bezier(.32, .72, 0, 1)' });
+  }, [aktiv]);
   return html`<nav class="tabbar" aria-label="Hauptnavigation">
     <div class="tabbar-leiste" style=${'--aktiv:' + aktiv}>
-      <span class="tabbar-glas" aria-hidden="true"><${SquircleFlaeche} radius=${18} cls="tabbar-glas-form" clip=${true} /></span>
-      <${SquircleFlaeche} radius=${18} cls="tabbar-flaeche" />
-      <span class="tabbar-anzeiger" aria-hidden="true"><${SquircleFlaeche} radius=${12} cls="tabbar-anzeiger-flaeche" /></span>
+      <span class="tabbar-glas" aria-hidden="true"><${SquircleFlaeche} radius=${999} cls="tabbar-glas-form" clip=${true} /></span>
+      <${SquircleFlaeche} radius=${999} cls="tabbar-flaeche" />
+      <span class="tabbar-anzeiger" aria-hidden="true"><span class="tabbar-linse" ref=${linse}><${SquircleFlaeche} radius=${999} cls="tabbar-anzeiger-flaeche" /></span></span>
       ${TABS.map(([pfad, text, icon], i) => html`<a key=${pfad || 'start'} href=${'#/' + pfad} aria-current=${i === aktiv ? 'page' : undefined} onClick=${() => tippen(i)}>
         <span class="tab-icon"><${Icon} n=${icon} />${pfad === 'rechnungen' && ueberfaellig > 0 && html`<span class="punkt" aria-label=${ueberfaellig + ' überfällig'}></span>`}</span>
         <span class="tab-text">${text}</span></a>`)}
@@ -200,13 +212,61 @@ function TabLeiste({ basis, ueberfaellig }) {
   </nav>`;
 }
 
-/* ---------- Startbild (nur beim Kaltstart, d. h. beim Laden der Seite) ---------- */
-const START_MINDEST = 1300;   // ms ab Seitenaufruf: Logo bewusst wahrnehmbar, ohne die App künstlich aufzuhalten
+/* ---------- Startbild: Logo-Swoosh (nur beim Kaltstart, d. h. beim Laden der Seite – nie bei Seitenwechseln) ----------
+   Das volle Logo ist kurz zu sehen; sobald die App bereit ist, folgt EINE durchgehende Bewegung: Das Logo gleitet auf
+   einer leicht gebogenen Bahn in die Ecke oben links und wird dabei kleiner, die Wortmarke blendet aus, und nur das
+   Symbol landet deckungsgleich auf dem Logo der Kopfzeile (Tablet: Seitenleiste). Am Desktop, wo die Seitenleiste das
+   ganze Logo zeigt, landet das ganze Logo dort. Ab Beginn der Bewegung ist die App bedienbar (keine Wartezeit).
+   Umsetzung ohne Bibliothek: Web Animations API, nur transform/opacity; die Bahn folgt einer kritisch gedämpften
+   Feder (kein Überschwingen), X etwas schneller als Y – daraus entsteht der Bogen. Reduzierte Bewegung: nur Ausblenden. */
+const START_MINDEST = 450;   // ms ab Seitenaufruf: volles Logo kurz wahrnehmbar (Einblenden dauert 320 ms) – nur bei sehr schnellem Start greift diese Untergrenze
+const START_FLUG = 820;      // ms Dauer der Bewegung (seltener Moment beim Kaltstart; ab Beginn ist die App bedienbar)
+// kritisch gedämpfte Feder, auf 0…1 normiert (ω = Steifigkeit in 1/s)
+const feder = (w, t, T) => (1 - (1 + w * t) * Math.exp(-w * t)) / (1 - (1 + w * T) * Math.exp(-w * T));
+function startZiel() {
+  const kandidaten = [['.mobil-marke img', 'symbol'], ['.sidebar .marke-kurz img', 'symbol'], ['.sidebar .marke img.marke-lang', 'logo']];
+  for (const [sel, art] of kandidaten) for (const el of document.querySelectorAll(sel)) {
+    const r = el.getBoundingClientRect();
+    if (r.width > 2 && r.height > 2 && r.bottom > 0 && r.right > 0) return { el, r, art };
+  }
+  return null;
+}
+function startFlug(el) {
+  const fertig = () => el.remove();
+  const logo = el.querySelector('.start-logo'), grund = el.querySelector('.start-grund');
+  const ruhig = matchMedia('(prefers-reduced-motion: reduce)').matches;
+  if (ruhig || !logo || typeof logo.animate !== 'function') { el.classList.add('weg'); setTimeout(fertig, 300); return; }
+  try {
+    logo.getAnimations().forEach(a => a.finish());   // Einblenden abschließen – die Bewegung startet vom tatsächlichen Stand
+    const ziel = startZiel();
+    const teilen = !ziel || ziel.art === 'symbol';
+    el.classList.add('fliegt'); if (teilen) el.classList.add('teilt');
+    const q = logo.getBoundingClientRect(), quelle = teilen ? el.querySelector('.start-symbol').getBoundingClientRect() : q;
+    const kopf = document.querySelector('.mobilkopf'), kr = kopf && kopf.getBoundingClientRect();
+    const z = ziel ? ziel.r : { left: 16, top: kr && kr.height ? kr.bottom - kr.height / 2 - 15 : 14, width: 30, height: 30 };   // ohne sichtbares Kopfzeilen-Logo: in die Ecke und ausblenden
+    const s = z.width / quelle.width;
+    const dx = z.left - q.left - (quelle.left - q.left) * s, dy = z.top - q.top - (quelle.top - q.top) * s;
+    const T = START_FLUG / 1000, N = 30, bild = [];
+    for (let i = 0; i <= N; i++) {
+      const t = T * i / N, px = feder(8.5, t, T), py = feder(6.8, t, T), ps = feder(7.6, t, T);
+      bild.push({ transform: `translate(${(dx * px).toFixed(2)}px, ${(dy * py).toFixed(2)}px) scale(${(1 + (s - 1) * ps).toFixed(4)})`,
+        ...(ziel ? {} : { opacity: i / N < .6 ? 1 : 1 - (i / N - .6) / .4 }) });
+    }
+    if (ziel) ziel.el.style.visibility = 'hidden';
+    const flug = logo.animate(bild, { duration: START_FLUG, easing: 'linear', fill: 'forwards' });
+    if (teilen) el.querySelectorAll('.start-wort').forEach(w => w.animate([{ opacity: 1 }, { opacity: 0 }], { duration: START_FLUG * .5, easing: 'ease', fill: 'forwards' }));
+    if (grund) grund.animate([{ opacity: 1 }, { opacity: 0 }], { duration: START_FLUG * .75, easing: 'ease', fill: 'forwards' });
+    const ende = () => { if (ziel) ziel.el.style.visibility = ''; fertig(); };
+    flug.finished.then(ende, ende);
+    setTimeout(ende, START_FLUG + 800);   // Sicherheitsnetz (z. B. Tab im Hintergrund)
+  } catch (e) { el.classList.add('weg'); setTimeout(fertig, 300); }
+}
 function startbildAus() {
   const el = document.getElementById('startbild');
   if (!el || el.dataset.aus) return; el.dataset.aus = '1';
   const rest = Math.max(0, START_MINDEST - performance.now());
-  setTimeout(() => { el.classList.add('weg'); setTimeout(() => el.remove(), 600); }, rest);
+  // zwei Frames warten: die App ist gezeichnet und vermessen, bevor das Ziel bestimmt wird
+  setTimeout(() => requestAnimationFrame(() => requestAnimationFrame(() => startFlug(el))), rest);
 }
 
 /* ---------- App ---------- */
@@ -220,9 +280,9 @@ function App() {
   const verlauf = useRef({ pfad, tiefe, richtung: '' });
   if (verlauf.current.pfad !== pfad) { const v = verlauf.current; verlauf.current = { pfad, tiefe, richtung: tiefe > v.tiefe ? 'vor' : tiefe < v.tiefe ? 'zurueck' : '' }; }
   // Große Titel (mobil) auf Bereichsseiten; Detailseiten behalten den kompakten Titel in der Kopfleiste
-  const grosserTitel = meta.zurueck == null || meta.zurueck === 'mehr' || !/:id$/.test(muster || '');   // jede Nicht-Detailseite: großer Titel im Inhalt statt gekürztem Kopfzeilentitel
+  const grosserTitel = meta.zurueck == null || meta.zurueck === 'mehr' || !/:id(\/bearbeiten)?$/.test(muster || '');   // jede Nicht-Detailseite: großer Titel im Inhalt statt gekürztem Kopfzeilentitel
   // Detailseiten (Beleg, Kunde, Objekt, Vertrag) tragen ihren Titel groß im Inhalt – die Kopfleiste zeigt ihn erst beim Scrollen
-  const titelImInhalt = grosserTitel || /:id$/.test(muster || '');
+  const titelImInhalt = grosserTitel || /:id(\/bearbeiten)?$/.test(muster || '');
   const gescrollt = scroll > 4, titelSichtbar = !titelImInhalt || scroll > (basis === '' || basis === 'willkommen' ? 70 : 34);
   const ueberfaellig = d.geladen ? G.kennzahlen(d.c).ueber.length : 0;
   useEffect(() => { const el = document.getElementById('inhalt'); if (el) el.scrollTop = 0; setScroll(0); }, [pfad]);
