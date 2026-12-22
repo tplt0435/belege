@@ -1,11 +1,11 @@
 // Kern: Rendering (Preact + htm, lokal eingebunden), Store, Router, Formate, Icons.
 import { h, render, Fragment } from '../vendor/preact-11.3.0/preact.mjs';
-import { useState, useEffect, useRef, useMemo, useCallback } from '../vendor/preact-11.3.0/hooks.mjs';
+import { useState, useEffect, useLayoutEffect, useRef, useMemo, useCallback } from '../vendor/preact-11.3.0/hooks.mjs';
 import htm from '../vendor/htm-3.1.1/htm.mjs';
 import { ICONS } from '../vendor/lucide-1.94.0/icons.js';
 
 export const html = htm.bind(h);
-export { h, render, Fragment, useState, useEffect, useRef, useMemo, useCallback };
+export { h, render, Fragment, useState, useEffect, useLayoutEffect, useRef, useMemo, useCallback };
 
 /* ---------- Icon ---------- */
 export function Icon({ n, cls = '', titel }) {

@@ -1,5 +1,7 @@
 // Gemeinsame UI-Bausteine: Badge, Toast, Dialoge (mit Rückgabewert), Felder, Menü, Befehlspalette, Diagramm …
-import { html, Icon, useState, useEffect, useRef, useMemo, store, useStore, euro, euro0, klassen } from './kern.js';
+import { html, Icon, useState, useEffect, useLayoutEffect, useRef, useMemo, store, useStore, euro, euro0, klassen } from './kern.js';
+
+import { kapselSetzer } from './schwapp.js';
 
 /* ================= App-Zustand der Oberfläche ================= */
 const THEME_KEY = 'derletal-design';
@@ -127,21 +129,20 @@ export function Leer({ icon = 'info', titel, text, aktion }) {
 }
 // Segment: eine Glas-Kapsel wandert zur gewählten Option (wie der iOS-Segmentschalter). Ohne Messung (z. B. beim
 // ersten Zeichnen) bleibt die Markierung am Knopf selbst – die Kapsel ist reine Verfeinerung.
-export function Segment({ werte, wert, onChange, label }) {
-  const ref = useRef(); const kapsel = useRef();
-  useEffect(() => {
+export function useKapsel(ref, auswahl, wert, anzahl) {
+  const kapsel = useRef(), setzer = useRef();
+  useLayoutEffect(() => {
     const el = ref.current, k = kapsel.current; if (!el || !k) return;
-    const setzen = () => {
-      const b = el.querySelector('button[aria-pressed="true"]');
-      if (!b || !b.offsetWidth) { el.classList.remove('mit-anzeiger'); return; }
-      k.style.width = b.offsetWidth + 'px'; k.style.transform = `translateX(${b.offsetLeft}px)`;
-      el.classList.add('mit-anzeiger');
-      if (!el.classList.contains('bereit')) requestAnimationFrame(() => el.classList.add('bereit'));
-    };
-    setzen();
-    const ro = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(setzen) : null; ro && ro.observe(el);
+    if (!setzer.current) setzer.current = kapselSetzer(el, k, auswahl);
+    setzer.current(true);
+    const ro = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(() => setzer.current(false)) : null;
+    if (ro) { ro.observe(el); el.querySelectorAll('button').forEach(b => ro.observe(b)); }
     return () => ro && ro.disconnect();
-  }, [wert, werte.length]);
+  }, [wert, anzahl]);
+  return kapsel;
+}
+export function Segment({ werte, wert, onChange, label }) {
+  const ref = useRef(), kapsel = useKapsel(ref, 'button[aria-pressed="true"]', wert, werte.length);
   return html`<div class="segment" role="group" aria-label=${label} ref=${ref}>
     <span class="segment-anzeiger" aria-hidden="true" ref=${kapsel}></span>
     ${werte.map(([k, t, n]) => html`<button type="button" aria-pressed=${wert === k} onClick=${() => onChange(k)}>${t}${n != null && n !== '' && html`<span class="zaehler">${n}</span>`}</button>`)}
@@ -167,14 +168,15 @@ function useUeberlauf(wert) {
   return ref;
 }
 export function FilterLeiste({ werte, wert, onChange, label = 'Filter' }) {
-  const ref = useUeberlauf(wert);
+  const ref = useUeberlauf(wert), kapsel = useKapsel(ref, 'button[aria-pressed="true"]', wert, werte.length);
   return html`<div class="filterleiste" role="group" aria-label=${label} ref=${ref}>
+    <span class="segment-anzeiger" aria-hidden="true" ref=${kapsel}></span>
     ${werte.map(([k, t, n]) => html`<button type="button" class="filter-chip" aria-pressed=${wert === k} onClick=${() => onChange(k)}>${t}${n != null && n !== '' && html`<span class="zaehler">${n}</span>`}</button>`)}
   </div>`;
 }
 // Reiter: Abschnitte einer Seite (Kundenakte, Einstellungen) – gleiche Optik wie die FilterLeiste
 export function Reiter({ werte, wert, onChange, label = 'Abschnitte' }) {
-  const ref = useUeberlauf(wert);
+  const ref = useUeberlauf(wert), kapsel = useKapsel(ref, 'button[aria-selected="true"]', wert, werte.length);
   // Pfeiltasten / Pos1 / Ende wechseln den Reiter (WAI-ARIA Tabs); nur der gewählte Reiter ist per Tab erreichbar
   const taste = e => {
     const i = werte.findIndex(([k]) => k === wert); let j = i;
@@ -183,6 +185,7 @@ export function Reiter({ werte, wert, onChange, label = 'Abschnitte' }) {
     e.preventDefault(); onChange(werte[j][0]); requestAnimationFrame(() => { const b = ref.current && ref.current.querySelectorAll('[role="tab"]')[j]; b && b.focus(); });
   };
   return html`<div class="tabs" role="tablist" aria-label=${label} ref=${ref} onKeyDown=${taste}>
+    <span class="segment-anzeiger" aria-hidden="true" ref=${kapsel}></span>
     ${werte.map(([k, t, n]) => html`<button type="button" role="tab" aria-selected=${wert === k} tabindex=${wert === k ? 0 : -1} onClick=${() => onChange(k)}>${t}${n != null && n !== '' && n !== 0 && html`<span class="zaehler">${n}</span>`}</button>`)}
   </div>`;
 }
@@ -400,13 +403,15 @@ export function Saeulen({ daten, hoehe = 220, formatY = euro0, formatWert = euro
   const ticks = []; for (let v = 0; v <= yMax; v += schritt) ticks.push(v);
   return html`<div class="diagramm" ref=${ref} style="position:relative" onPointerLeave=${() => setAktiv(null)}>
     ${breite > 0 && html`<svg width=${breite} height=${hoehe} role="img" aria-label=${beschriftung}>
+      <defs><linearGradient id="saeule-glas" x1="0" y1=${oben} x2="0" y2=${y(0)} gradientUnits="userSpaceOnUse"><stop offset="0" stop-color="var(--saeule-1)" /><stop offset="1" stop-color="var(--saeule-2)" /></linearGradient></defs>
       ${ticks.map(t => html`<g key=${t}><line x1=${links} x2=${breite} y1=${y(t)} y2=${y(t)} stroke="var(--chart-grid)" stroke-width="1" />
         <text x=${links - 8} y=${y(t) + 4} text-anchor="end" font-size="11" fill="var(--text-subtle)" class="num">${t === 0 ? '0' : formatY(t)}</text></g>`)}
       ${daten.map((d, i) => {
-        const x = links + band * i + (band - bw) / 2, yy = y(d.wert), hh = Math.max(0, y(0) - yy), r = Math.min(4, hh);
+        const x = links + band * i + (band - bw) / 2, yy = y(d.wert), hh = Math.max(0, y(0) - yy), r = Math.min(bw / 2, 9, hh);
         const pfad = hh <= 0 ? '' : `M${x},${y(0)} V${yy + r} Q${x},${yy} ${x + r},${yy} H${x + bw - r} Q${x + bw},${yy} ${x + bw},${yy + r} V${y(0)} Z`;
         return html`<g key=${i}>
-          <path d=${pfad} fill=${d.vorlaeufig ? 'var(--chart-1-soft)' : 'var(--chart-1)'} opacity=${aktiv != null && aktiv !== i ? 0.45 : 1} style="transition:opacity var(--dur-fast)" />
+          <rect class="saeule-spur" x=${x} y=${oben} width=${bw} height=${y(0) - oben} rx=${Math.min(bw / 2, 9)} />
+          <path class="saeule" d=${pfad} fill=${d.vorlaeufig ? 'var(--chart-1-soft)' : 'url(#saeule-glas)'} opacity=${aktiv != null && aktiv !== i ? 0.45 : 1} style="transition:opacity var(--dur-fast)" />
           <text x=${links + band * i + band / 2} y=${hoehe - 8} text-anchor="middle" font-size="11" fill=${aktiv === i ? 'var(--text)' : 'var(--text-subtle)'}>${band < 24 && aktiv !== i ? d.label.slice(0, 1) : d.label}</text>
           <rect x=${links + band * i} y=${oben} width=${band} height=${hoehe - oben} fill="transparent" onPointerEnter=${() => setAktiv(i)} onPointerDown=${() => setAktiv(i)} />
         </g>`;

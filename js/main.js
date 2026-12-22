@@ -1,6 +1,7 @@
 // App-Rahmen: Seitenleiste (PC), Kopfzeile, Tab-Leiste (iPhone), Router, Start.
-import { html, render, Icon, useState, useEffect, useRef, useRoute, useStore, passt, geheZu, euro, initialen, tageZwischen } from './kern.js';
+import { html, render, Icon, useState, useEffect, useLayoutEffect, useRef, useRoute, useStore, passt, geheZu, euro, initialen, tageZwischen } from './kern.js';
 import { app, wendeThemeAn, setzeTheme, DialogRahmen, Toasts, Befehlspalette, Menue, toast, fehlerToast, allesSpeichern, haptik } from './ui.js';
+import { schwappe, stoppe, kapselSetzer } from './schwapp.js';
 import { daten, starten as datenStarten, laden } from './zustand.js';
 import * as Sync from './sync.js';
 import * as Sicherung from './sicherung.js';
@@ -118,18 +119,12 @@ function SpeicherAnzeige() {
 /* ---------- Seitenleiste ---------- */
 // Wandernde Glaskapsel unter dem gewählten Menüpunkt (misst den aktiven Link; ohne Messung bleibt die statische Hervorhebung)
 function useNavAnzeiger(basis) {
-  const nav = useRef(null), anz = useRef(null);
-  useEffect(() => {
+  const nav = useRef(null), anz = useRef(null), setzer = useRef(null);
+  useLayoutEffect(() => {
     const n = nav.current, a = anz.current; if (!n || !a) return;
-    const setze = () => {
-      const l = n.querySelector('.nav-link[aria-current="page"]');
-      if (!l || !l.offsetHeight) { n.classList.remove('mit-anzeiger'); return; }
-      a.style.height = l.offsetHeight + 'px'; a.style.transform = `translateY(${l.offsetTop}px)`;
-      n.classList.add('mit-anzeiger');
-      if (!n.classList.contains('anzeiger-bereit')) requestAnimationFrame(() => requestAnimationFrame(() => n.classList.add('anzeiger-bereit')));
-    };
-    setze();
-    const ro = typeof ResizeObserver === 'function' ? new ResizeObserver(setze) : null; ro && ro.observe(n);
+    if (!setzer.current) setzer.current = kapselSetzer(n, a, '.nav-link[aria-current="page"]', 'y');
+    setzer.current(true);
+    const ro = typeof ResizeObserver === 'function' ? new ResizeObserver(() => setzer.current(false)) : null; ro && ro.observe(n);
     return () => ro && ro.disconnect();
   }, [basis]);
   return { nav, anz };
@@ -191,36 +186,47 @@ function TabLeiste({ basis, ueberfaellig }) {
   const aktiv = tabIndex(basis);
   // dezentes haptisches Signal nur, wo der Browser es wirklich anbietet (iOS/Safari: nicht vorhanden → nichts)
   const tippen = i => { if (i !== aktiv) haptik('auswahl'); };
-  // Flüssige Hervorhebung (Liquid Glass): Die Glaslinse gleitet per CSS-Übergang zum neuen Tab und dehnt sich dabei
-  // kurz in Laufrichtung – wie ein Tropfen, der mitgezogen wird. Nur transform; bei reduzierter Bewegung entfällt die Dehnung.
-  const linse = useRef(), vorher = useRef(aktiv);
-  useEffect(() => {
-    const el = linse.current, von = vorher.current; vorher.current = aktiv;
-    if (!el || von === aktiv || typeof el.animate !== 'function' || matchMedia('(prefers-reduced-motion: reduce)').matches) return;
-    const weite = Math.min(Math.abs(aktiv - von), 3), sx = 1 + .1 + .04 * weite, sy = 1 - .06 - .01 * weite;
-    el.animate([{ transform: 'none' }, { transform: `scale(${sx}, ${sy})`, offset: .38 }, { transform: 'none' }], { duration: 460, easing: 'cubic-bezier(.32, .72, 0, 1)' });
+  // Glasblase (js/schwapp.js): Sie schwappt zum neuen Tab – Vorderkante voraus, Hinterkante zieht nach, am Ziel federt sie aus.
+  // In der Blase liegt eine eingefärbte Kopie der Symbole, exakt über dem Original: Was unter dem Glas liegt, färbt sich
+  // genau an der Glaskante blau. Rein optisch, für Hilfsmittel unsichtbar.
+  const leiste = useRef(), aussen = useRef(), koerper = useRef(), spiegel = useRef(), glanz = useRef(), vorher = useRef(aktiv);
+  useLayoutEffect(() => {
+    const von = vorher.current; vorher.current = aktiv;
+    if (von === aktiv || !leiste.current || !aussen.current.offsetWidth) return;
+    const w = parseFloat(getComputedStyle(aussen.current).width), h = aussen.current.offsetHeight;
+    schwappe(aussen.current, { a: von * w, b: (von + 1) * w }, { a: aktiv * w, b: (aktiv + 1) * w }, [
+      [aussen.current, s => ({ zIndex: 1, transform: `translateX(${((s.a + s.b - w) / 2).toFixed(2)}px)` })],
+      [koerper.current, s => ({ width: (s.b - s.a).toFixed(2) + 'px', height: (h * s.hoehe).toFixed(2) + 'px' })],
+      [spiegel.current, s => ({ opacity: 1, transform: `translate(${(-(s.a + s.b) / 2).toFixed(2)}px, -50%)` })],
+      [glanz.current, s => ({ opacity: Math.min(1, s.tempo / 500).toFixed(3) })],
+    ]);
   }, [aktiv]);
+  useEffect(() => { const f = () => aussen.current && stoppe(aussen.current); addEventListener('resize', f); return () => removeEventListener('resize', f); }, []);
+  const inhalt = ([pfad, text, icon], echt) => html`<span class="tab-icon"><${Icon} n=${icon} />${pfad === 'rechnungen' && ueberfaellig > 0 && html`<span class="punkt" aria-label=${echt ? ueberfaellig + ' überfällig' : undefined}></span>`}</span>
+        <span class="tab-text">${text}</span>`;
   return html`<nav class="tabbar" aria-label="Hauptnavigation">
-    <div class="tabbar-leiste" style=${'--aktiv:' + aktiv}>
+    <div class="tabbar-leiste" style=${'--aktiv:' + aktiv} ref=${leiste}>
       <span class="tabbar-glas" aria-hidden="true"><${SquircleFlaeche} radius=${999} cls="tabbar-glas-form" clip=${true} /></span>
       <${SquircleFlaeche} radius=${999} cls="tabbar-flaeche" />
-      <span class="tabbar-anzeiger" aria-hidden="true"><span class="tabbar-linse" ref=${linse}><${SquircleFlaeche} radius=${999} cls="tabbar-anzeiger-flaeche" /></span></span>
-      ${TABS.map(([pfad, text, icon], i) => html`<a key=${pfad || 'start'} href=${'#/' + pfad} aria-current=${i === aktiv ? 'page' : undefined} onClick=${() => tippen(i)}>
-        <span class="tab-icon"><${Icon} n=${icon} />${pfad === 'rechnungen' && ueberfaellig > 0 && html`<span class="punkt" aria-label=${ueberfaellig + ' überfällig'}></span>`}</span>
-        <span class="tab-text">${text}</span></a>`)}
+      ${TABS.map((t, i) => html`<a key=${t[0] || 'start'} href=${'#/' + t[0]} aria-current=${i === aktiv ? 'page' : undefined} onClick=${() => tippen(i)}>${inhalt(t, true)}</a>`)}
+      <span class="tabbar-anzeiger" aria-hidden="true" ref=${aussen}><span class="tabbar-blase" ref=${koerper}>
+        <span class="tabbar-anzeiger-flaeche"></span>
+        <span class="tabbar-linse"><span class="tabbar-spiegel" ref=${spiegel}>${TABS.map(t => html`<span class="tab-kopie" key=${t[0] || 'start'}>${inhalt(t, false)}</span>`)}</span></span>
+        <span class="tabbar-rand"></span><span class="tabbar-glanz" ref=${glanz}></span>
+      </span></span>
     </div>
   </nav>`;
 }
 
-/* ---------- Startbild: Logo-Swoosh (nur beim Kaltstart, d. h. beim Laden der Seite – nie bei Seitenwechseln) ----------
-   Das volle Logo ist kurz zu sehen; sobald die App bereit ist, folgt EINE durchgehende Bewegung: Das Logo gleitet auf
-   einer leicht gebogenen Bahn in die Ecke oben links und wird dabei kleiner, die Wortmarke blendet aus, und nur das
-   Symbol landet deckungsgleich auf dem Logo der Kopfzeile (Tablet: Seitenleiste). Am Desktop, wo die Seitenleiste das
-   ganze Logo zeigt, landet das ganze Logo dort. Ab Beginn der Bewegung ist die App bedienbar (keine Wartezeit).
-   Umsetzung ohne Bibliothek: Web Animations API, nur transform/opacity; die Bahn folgt einer kritisch gedämpften
-   Feder (kein Überschwingen), X etwas schneller als Y – daraus entsteht der Bogen. Reduzierte Bewegung: nur Ausblenden. */
-const START_MINDEST = 450;   // ms ab Seitenaufruf: volles Logo kurz wahrnehmbar (Einblenden dauert 320 ms) – nur bei sehr schnellem Start greift diese Untergrenze
-const START_FLUG = 820;      // ms Dauer der Bewegung (seltener Moment beim Kaltstart; ab Beginn ist die App bedienbar)
+/* ---------- Startbild: „Scheibe abziehen“ (nur beim Kaltstart, d. h. beim Laden der Seite – nie bei Seitenwechseln) ----------
+   Das Logo erscheint scharf aus der Unschärfe, ein Lichtstreif läuft darüber. Sobald die App bereit ist, folgt EINE Bewegung:
+   Das Logo holt kurz Schwung und schießt im Bogen in die Ecke oben links; eine Lichtkante – der Abzieher – fährt mit ihm über
+   den Bildschirm und legt die App frei. Nachbilder zeigen das Tempo. Das Symbol landet deckungsgleich auf dem Logo der
+   Kopfzeile (Tablet: Seitenleiste; Desktop: ganzes Logo) und löst einen kleinen Lichtring aus.
+   Ab Beginn der Bewegung ist die App bedienbar. Web Animations API, keine Bibliothek. Reduzierte Bewegung: nur Ausblenden. */
+const START_MINDEST = 720;   // ms ab Seitenaufruf: Einblenden und Lichtstreif sind einmal zu sehen
+const START_FLUG = 860;      // ms Dauer der Bewegung (ab Beginn ist die App bedienbar)
+const START_SCHWUNG = .15;   // Anteil fürs Ausholen
 // kritisch gedämpfte Feder, auf 0…1 normiert (ω = Steifigkeit in 1/s)
 const feder = (w, t, T) => (1 - (1 + w * t) * Math.exp(-w * t)) / (1 - (1 + w * T) * Math.exp(-w * T));
 function startZiel() {
@@ -231,11 +237,17 @@ function startZiel() {
   }
   return null;
 }
+function startRing(r) {   // Lichtring am Landepunkt – eigenes Element, das Startbild ist da schon weg
+  const ring = document.createElement('span'); ring.className = 'start-ring'; ring.setAttribute('aria-hidden', 'true');
+  const g = Math.max(r.width, r.height) * 1.5; ring.style.cssText = `width:${g}px;height:${g}px;left:${r.left + r.width / 2 - g / 2}px;top:${r.top + r.height / 2 - g / 2}px`;
+  document.body.appendChild(ring); const weg = () => ring.remove();
+  ring.animate([{ transform: 'scale(.55)', opacity: .9 }, { transform: 'scale(2.1)', opacity: 0 }], { duration: 560, easing: 'cubic-bezier(.16, 1, .3, 1)', fill: 'forwards' }).finished.then(weg, weg);
+}
 function startFlug(el) {
   const fertig = () => el.remove();
-  const logo = el.querySelector('.start-logo'), grund = el.querySelector('.start-grund');
-  const ruhig = matchMedia('(prefers-reduced-motion: reduce)').matches;
-  if (ruhig || !logo || typeof logo.animate !== 'function') { el.classList.add('weg'); setTimeout(fertig, 300); return; }
+  const logo = el.querySelector('.start-logo'), grund = el.querySelector('.start-grund'), kante = el.querySelector('.start-kante');
+  const ruhigeBewegung = matchMedia('(prefers-reduced-motion: reduce)').matches;
+  if (ruhigeBewegung || !logo || typeof logo.animate !== 'function') { el.classList.add('weg'); setTimeout(fertig, 300); return; }
   try {
     logo.getAnimations().forEach(a => a.finish());   // Einblenden abschließen – die Bewegung startet vom tatsächlichen Stand
     const ziel = startZiel();
@@ -244,19 +256,44 @@ function startFlug(el) {
     const q = logo.getBoundingClientRect(), quelle = teilen ? el.querySelector('.start-symbol').getBoundingClientRect() : q;
     const kopf = document.querySelector('.mobilkopf'), kr = kopf && kopf.getBoundingClientRect();
     const z = ziel ? ziel.r : { left: 16, top: kr && kr.height ? kr.bottom - kr.height / 2 - 15 : 14, width: 30, height: 30 };   // ohne sichtbares Kopfzeilen-Logo: in die Ecke und ausblenden
-    const s = z.width / quelle.width;
-    const dx = z.left - q.left - (quelle.left - q.left) * s, dy = z.top - q.top - (quelle.top - q.top) * s;
-    const T = START_FLUG / 1000, N = 30, bild = [];
+    const s = z.width / quelle.width, mx = quelle.left + quelle.width / 2, my = quelle.top + quelle.height / 2;
+    const dx = z.left + z.width / 2 - mx, dy = z.top + z.height / 2 - my;
+    logo.style.transformOrigin = `${mx - q.left}px ${my - q.top}px`;   // alles dreht und schrumpft um die Mitte des fliegenden Teils
+    const T = START_FLUG / 1000, N = 52, bild = [], H = START_SCHWUNG;
     for (let i = 0; i <= N; i++) {
-      const t = T * i / N, px = feder(8.5, t, T), py = feder(6.8, t, T), ps = feder(7.6, t, T);
-      bild.push({ transform: `translate(${(dx * px).toFixed(2)}px, ${(dy * py).toFixed(2)}px) scale(${(1 + (s - 1) * ps).toFixed(4)})`,
-        ...(ziel ? {} : { opacity: i / N < .6 ? 1 : 1 - (i / N - .6) / .4 }) });
+      const u = i / N; let x, y, g, w = 0;
+      if (u < H) { const e = Math.sin(u / H * Math.PI / 2); x = -.035 * e; y = -.045 * e; g = 1 + .07 * e; w = 3 * e; }   // Ausholen: weg vom Ziel, etwas größer
+      else {
+        const t = (u - H) / (1 - H) * T * .85, E = T * .85, px = feder(11, t, E), py = feder(6.6, t, E), ps = feder(8.5, t, E), v = Math.sin(Math.PI * Math.pow((u - H) / (1 - H), .55));
+        x = -.035 + 1.035 * px; y = -.045 + 1.045 * py; g = 1.07 + (s - 1.07) * ps; w = 3 * (1 - px) - 13 * v * (teilen ? 1 : .5);
+        const l = (u - .8) / .2; if (l > 0) g *= 1 + .1 * Math.sin(Math.PI * l);   // sanftes Aufsetzen
+      }
+      bild.push({ transform: `translate(${(dx * x).toFixed(2)}px, ${(dy * y).toFixed(2)}px) rotate(${w.toFixed(2)}deg) scale(${g.toFixed(4)})`, ...(ziel ? {} : { opacity: u < .6 ? 1 : 1 - (u - .6) / .4 }) });
     }
+    const zeit = { duration: START_FLUG, easing: 'linear', fill: 'both' };
+    // Nachbilder: dieselbe Bahn, wenige Millisekunden später, stark durchscheinend
+    if (teilen) [28, 56, 84].forEach((d, i) => {
+      const e = el.querySelector('.start-symbol').cloneNode(true); e.className = 'start-symbol start-echo'; const hu = document.createElement('div'); hu.className = 'start-logo-echo'; hu.appendChild(e);
+      hu.style.cssText = `left:${q.left}px;top:${q.top}px;width:${q.width}px;height:${q.height}px;transform-origin:${logo.style.transformOrigin}`; el.insertBefore(hu, logo);
+      hu.animate(bild.map(b => ({ transform: b.transform })), { ...zeit, delay: d });
+      hu.animate([{ opacity: 0, offset: 0 }, { opacity: 0, offset: H }, { opacity: .34 - i * .09, offset: .3 }, { opacity: 0, offset: .72 }, { opacity: 0, offset: 1 }], { duration: START_FLUG, fill: 'both' });
+    });
     if (ziel) ziel.el.style.visibility = 'hidden';
-    const flug = logo.animate(bild, { duration: START_FLUG, easing: 'linear', fill: 'forwards' });
-    if (teilen) el.querySelectorAll('.start-wort').forEach(w => w.animate([{ opacity: 1 }, { opacity: 0 }], { duration: START_FLUG * .5, easing: 'ease', fill: 'forwards' }));
-    if (grund) grund.animate([{ opacity: 1 }, { opacity: 0 }], { duration: START_FLUG * .75, easing: 'ease', fill: 'forwards' });
-    const ende = () => { if (ziel) ziel.el.style.visibility = ''; fertig(); };
+    const flug = logo.animate(bild, zeit);
+    if (teilen) el.querySelectorAll('.start-wort').forEach(w => w.animate([{ opacity: 1, transform: 'none' }, { opacity: 0, transform: 'translateX(9%)' }], { duration: START_FLUG * .34, easing: 'cubic-bezier(.23, 1, .32, 1)', fill: 'forwards' }));
+    // Abzieher: schräge Kante von rechts unten nach links oben; der Grund wird genau an der Lichtkante weggenommen
+    const B = innerWidth, S = B * .34, weg = START_FLUG * .8, kurve = 'cubic-bezier(.5, .05, .2, 1)', opt = { duration: weg, delay: START_FLUG * .1, easing: kurve, fill: 'both' };
+    const form = r => `polygon(0px 0px, ${r + S}px 0px, ${r}px 100%, 0px 100%)`;
+    if (grund) grund.animate([{ clipPath: form(B + 20) }, { clipPath: form(-S - 20) }], opt);
+    if (kante) {
+      kante.style.clipPath = `polygon(${S}px 0px, 100% 0px, calc(100% - ${S}px) 100%, 0px 100%)`; kante.style.width = S + 44 + 'px';
+      kante.animate([{ transform: `translateX(${B + 20 - 22}px)`, opacity: 0 }, { opacity: 1, offset: .12 }, { opacity: 1, offset: .8 }, { transform: `translateX(${-S - 20 - 22}px)`, opacity: 0 }], opt);
+    }
+    // Die App tritt dabei ein Stück nach vorn
+    const inhalt = document.getElementById('inhalt');
+    if (inhalt) inhalt.animate([{ transform: 'scale(.955) translateY(18px)' }, { transform: 'none' }], { duration: START_FLUG, easing: 'cubic-bezier(.22, 1, .36, 1)' });
+    let zu = false;
+    const ende = () => { if (zu) return; zu = true; if (ziel) { ziel.el.style.visibility = ''; startRing(ziel.r); } document.documentElement.classList.add('frisch-geputzt'); fertig(); };
     flug.finished.then(ende, ende);
     setTimeout(ende, START_FLUG + 800);   // Sicherheitsnetz (z. B. Tab im Hintergrund)
   } catch (e) { el.classList.add('weg'); setTimeout(fertig, 300); }
