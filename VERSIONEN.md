@@ -8,7 +8,7 @@
 | `/` vorher | v3.1 (Service-Worker `derletal-app-285e3a8517`) | Branch `archiv/v3.1-hauptadresse` (Commit 7a2dc05) |
 | `/` vorher | v2.2 (Service-Worker `derletal-app-aed701f390`) | Branch `archiv/v2.2-hauptadresse` (Commit e4a51ff), Commit f336fc7 |
 | `/v1/` | ursprüngliche App | Ordner `v1/` |
-| `/test/` | Testkanal (v3.4, gleicher Stand wie die Hauptadresse) | Ordner `test/` |
+| `/test/` | Testkanal: v3.5 neue Optik (22.12.2026), Hauptadresse unverändert v3.4 | Ordner `test/` |
 | v1.0 stabil | erste stabile Fassung | Tag `v1.0-stable` (74a25a4) |
 
 Alle Versionen nutzen dieselbe lokale Datenbank im Browser; Daten bleiben beim Wechsel erhalten.

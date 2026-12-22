@@ -58,6 +58,7 @@ export function Uebersicht() {
 
   return html`<div class="seite">
     <section class="hero" aria-label="Überblick">
+      <span class="hero-fassade" aria-hidden="true"></span><span class="hero-abzug" aria-hidden="true"></span>
       <header class="begruessung">
         <p class="begruessung-datum">${WT[d.getDay()]}, ${d.getDate()}. ${monatLang(d.getMonth())} ${d.getFullYear()}</p>
         <h1 class="begruessung-text">${gruss}${name && html`, <span class="begruessung-name">${name}</span>`}</h1>
@@ -107,7 +108,7 @@ export function Uebersicht() {
       </div>
       <div class="stack">
         ${ku && html`<section class="karte">
-          <div class="karte-kopf"><h2>Kleinunternehmerregelung</h2><${Badge} ton=${ku.warn.length ? 'warn' : 'ok'}>${ku.warn.length ? 'Bitte prüfen' : 'eingehalten'}<//></div>
+          <div class="karte-kopf umbruch"><h2>Kleinunternehmerregelung</h2><${Badge} ton=${ku.warn.length ? 'warn' : 'ok'}>${ku.warn.length ? 'Bitte prüfen' : 'eingehalten'}<//></div>
           <div class="karte-inhalt stack">
             ${(() => { const grenze = ku.p.art === 'gruendungsjahr' ? ku.p.grenzeLfd : ku.p.grenzeLfd; const ant = Math.min(1, ku.p.lfd / grenze);
               return html`<div class="stack eng">
